@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#FAF8F4" />
+  <title>Privacy Policy — HookChaos | FlowBench Lab</title>
+  <meta name="description" content="HookChaos Privacy Policy: 100% local loopback execution, zero telemetry, hashed local license caching, and optional Polar.sh validation." />
+  <link rel="canonical" href="https://lhphong09t2.github.io/hookchaos/privacy" />
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="./assets/icon-128.png" type="image/png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Privacy Policy — HookChaos" />
+  <meta property="og:description" content="Zero telemetry and local-only loopback chaos execution." />
+  <meta property="og:url" content="https://lhphong09t2.github.io/hookchaos/privacy" />
+  <meta property="og:image" content="https://lhphong09t2.github.io/hookchaos/assets/icon-128.png" />
+  <meta name="twitter:card" content="summary" />
+  <style>
+    :root { color-scheme: light; --bg: #FAF8F4; --surface: #FFFFFF; --surface-2: #F0ECE3; --border: #E6E2D8; --text: #18181B; --muted: #57534E; --accent: #D94322; }
+    @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg: #141413; --surface: #1E1D1B; --surface-2: #272522; --border: #2E2C28; --text: #F5F3EE; --muted: #A8A29E; --accent: #F05A39; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); border: 1px solid var(--border); padding: 1px 6px; border-radius: 5px; font-size: 0.9em; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 24px 24px 64px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 28px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; color: var(--text); text-decoration: none; }
+    .brand img { border-radius: 7px; }
+    .back { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 14px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin: 16px 0; }
+    h1 { margin: 0 0 8px; font-size: 30px; }
+    h2 { margin: 0 0 8px; font-size: 17px; }
+    p { color: var(--muted); font-size: 14.5px; }
+    .meta { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <a class="brand" href="./index.html"><img src="./assets/icon-128.png" width="28" height="28" alt="HookChaos" /><span>HookChaos</span></a>
+      <a class="back" href="./index.html">&larr; Back to Overview</a>
+    </div>
+
+    <h1>Privacy Policy</h1>
+    <p class="meta">Effective 2026-12-19 &middot; Publisher: FlowBench Lab &middot; Contact: <code>lhphong09t2@gmail.com</code></p>
+
+    <div class="card">
+      <h2>1. Zero Telemetry &amp; Local Execution</h2>
+      <p>HookChaos executes strictly on your local workstation or CI runner. Webhook chaos payloads, local HTTP responses, JUnit XML, SARIF 2.1.0 outputs, and MCP server diagnostics are never sent to FlowBench Lab or any analytics endpoint.</p>
+    </div>
+
+    <div class="card">
+      <h2>2. Optional Polar.sh License Validation</h2>
+      <p>MIT Free Core runs with zero outbound internet requests. When validating a Pro license key, HookChaos posts only <code>{ key, organization_id }</code> to Polar.sh (<code>https://api.polar.sh/v1/customer-portal/license-keys/validate</code>) and caches a SHA-256 hash of the key locally for 12-hour revalidation and 7-day offline CI grace.</p>
+    </div>
+
+    <div class="card">
+      <h2>3. Zero Data Sale or Tracking</h2>
+      <p>FlowBench Lab does not collect, sell, rent, or transfer developer code, secrets, or telemetry. Contact <code>lhphong09t2@gmail.com</code> for privacy inquiries.</p>
+    </div>
+  </div>
+</body>
+</html>

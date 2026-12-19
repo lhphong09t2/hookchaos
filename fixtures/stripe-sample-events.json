@@ -1,0 +1,34 @@
+{
+  "provider": "stripe",
+  "description": "Sanitized offline loopback webhook fixture for hookchaos demo (zero external network calls).",
+  "events": [
+    {
+      "id": "evt_demo_checkout_001",
+      "type": "checkout.session.completed",
+      "sequence": 1,
+      "data": {
+        "object": {
+          "id": "sub_demo_001",
+          "object": "checkout.session",
+          "status": "active",
+          "amount_paid": 4900,
+          "currency": "usd"
+        }
+      }
+    },
+    {
+      "id": "evt_demo_sub_deleted_002",
+      "type": "customer.subscription.deleted",
+      "sequence": 2,
+      "data": {
+        "object": {
+          "id": "sub_demo_001",
+          "object": "subscription",
+          "status": "canceled",
+          "amount_paid": 0,
+          "currency": "usd"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#FAF8F4" />
+  <title>Security Architecture — HookChaos | FlowBench Lab</title>
+  <meta name="description" content="HookChaos loopback SSRF guard, bounded concurrency and timeout controls, zero secret logging, and Polar.sh validation isolation." />
+  <link rel="canonical" href="https://lhphong09t2.github.io/hookchaos/security" />
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="./assets/icon-128.png" type="image/png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Security Architecture — HookChaos" />
+  <meta property="og:description" content="Strict 127.0.0.1/::1/localhost loopback enforcement, zero HTTP redirect following, and redacted SARIF/JUnit reporting." />
+  <meta property="og:url" content="https://lhphong09t2.github.io/hookchaos/security" />
+  <meta property="og:image" content="https://lhphong09t2.github.io/hookchaos/assets/icon-128.png" />
+  <meta name="twitter:card" content="summary" />
+  <style>
+    :root { color-scheme: light; --bg: #FAF8F4; --surface: #FFFFFF; --surface-2: #F0ECE3; --border: #E6E2D8; --text: #18181B; --muted: #57534E; --accent: #D94322; }
+    @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg: #141413; --surface: #1E1D1B; --surface-2: #272522; --border: #2E2C28; --text: #F5F3EE; --muted: #A8A29E; --accent: #F05A39; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); border: 1px solid var(--border); padding: 1px 6px; border-radius: 5px; font-size: 0.9em; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 24px 24px 64px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 28px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; color: var(--text); text-decoration: none; }
+    .brand img { border-radius: 7px; }
+    .back { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 14px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin: 16px 0; }
+    h1 { margin: 0 0 8px; font-size: 30px; }
+    h2 { margin: 0 0 8px; font-size: 17px; }
+    p, li { color: var(--muted); font-size: 14.5px; }
+    .meta { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <a class="brand" href="./index.html"><img src="./assets/icon-128.png" width="28" height="28" alt="HookChaos" /><span>HookChaos</span></a>
+      <a class="back" href="./index.html">&larr; Back to Overview</a>
+    </div>
+
+    <h1>Security Architecture</h1>
+    <p class="meta">Effective 2026-12-19 &middot; Publisher: FlowBench Lab &middot; Contact: <code>lhphong09t2@gmail.com</code></p>
+
+    <div class="card">
+      <h2>1. Strict Loopback-Only SSRF Guard</h2>
+      <p><code>src/ssrf_guard.mjs</code> blocks public domains, RFC 1918 LAN CIDRs, cloud metadata endpoints (<code>169.254.169.254</code>), embedded credentials, obfuscated decimal/hex/octal IP encodings, and non-HTTP schemes before URL normalization. Only <code>127.0.0.1</code>, <code>[::1]</code>, and DNS-verified <code>localhost</code> are permitted, with IP pinning inside transport <code>lookup</code> callbacks and automatic rejection of HTTP <code>3xx</code> redirects.</p>
+    </div>
+
+    <div class="card">
+      <h2>2. Bounded Concurrency, Timeouts &amp; Buffers</h2>
+      <p><code>concurrency-burst</code> is strictly bounded to <code>2..50</code> requests, <code>partial-retry-storm</code> is capped at <code>50</code> total requests, every network request enforces <code>timeoutMs &lt;= 10000</code>, HTTP responses truncate at <code>64 KiB</code>, and the stdio MCP server caps frame buffers at <code>2 MiB</code>.</p>
+    </div>
+
+    <div class="card">
+      <h2>3. Zero Secret Logging &amp; Hashed License Cache</h2>
+      <p><code>src/reporters.mjs</code> redacts signing secrets (<code>whsec_*</code>, <code>polar_whs_*</code>), HMAC digests, and license keys before emitting JSON, XML-escaped JUnit, SARIF 2.1.0, or CLI errors. Local Pro license caching stores only <code>keySha256</code> and masked previews at <code>~/.hookchaos/license-cache.json</code>.</p>
+    </div>
+  </div>
+</body>
+</html>

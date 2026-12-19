@@ -1,0 +1,50 @@
+{
+  "name": "@flowbench-lab/hookchaos",
+  "version": "1.0.0",
+  "description": "Offline loopback webhook chaos harness for N-way concurrency bursts, out-of-order billing matrices, JUnit/SARIF CI gates, and stdio MCP agent repair loops.",
+  "type": "module",
+  "license": "MIT",
+  "author": "FlowBench Lab <lhphong09t2@gmail.com>",
+  "homepage": "https://lhphong09t2.github.io/hookchaos/",
+  "bin": {
+    "hookchaos": "./bin/hookchaos.mjs"
+  },
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./ssrf_guard": "./src/ssrf_guard.mjs",
+    "./providers": "./src/providers.mjs",
+    "./chaos_engine": "./src/chaos_engine.mjs",
+    "./license": "./src/license.mjs",
+    "./reporters": "./src/reporters.mjs",
+    "./mcp_server": "./src/mcp_server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "fixtures/",
+    "action.yml",
+    "SKILL.md",
+    "LICENSE",
+    "README.md",
+    "SECURITY.md",
+    "PRIVACY.md"
+  ],
+  "keywords": [
+    "webhook",
+    "chaos-testing",
+    "stripe",
+    "polar",
+    "github-action",
+    "mcp",
+    "sarif",
+    "junit",
+    "idempotency"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

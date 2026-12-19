@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="hc-icon-title">
+  <title id="hc-icon-title">HookChaos by FlowBench Lab</title>
+  <defs>
+    <linearGradient id="hc-carbon-bg" x1="160" y1="80" x2="864" y2="944" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1B1A18"/>
+      <stop offset="0.55" stop-color="#141413"/>
+      <stop offset="1" stop-color="#0D0D0C"/>
+    </linearGradient>
+    <radialGradient id="hc-glow" cx="512" cy="512" r="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F05A39" stop-opacity="0.22"/>
+      <stop offset="0.6" stop-color="#D94322" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#D94322" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hc-alabaster" x1="220" y1="200" x2="800" y2="824" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FAF8F4"/>
+      <stop offset="0.6" stop-color="#EFECE3"/>
+      <stop offset="1" stop-color="#DFDAD0"/>
+    </linearGradient>
+    <linearGradient id="hc-vermilion" x1="340" y1="260" x2="720" y2="780" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF785A"/>
+      <stop offset="0.5" stop-color="#F05A39"/>
+      <stop offset="1" stop-color="#D94322"/>
+    </linearGradient>
+    <filter id="hc-shadow" x="-16%" y="-16%" width="132%" height="136%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#050504" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" rx="224" fill="url(#hc-carbon-bg)"/>
+  <rect x="24" y="24" width="976" height="976" rx="204" fill="none" stroke="#FAF8F4" stroke-opacity="0.08" stroke-width="4"/>
+  <circle cx="512" cy="512" r="340" fill="url(#hc-glow)"/>
+
+  <g filter="url(#hc-shadow)">
+    <!-- Left webhook ingress ring & trunk (Alabaster) -->
+    <path d="M 316 228 A 88 88 0 1 0 316 404 A 88 88 0 1 0 316 228 Z M 316 276 A 40 40 0 1 1 316 356 A 40 40 0 1 1 316 276 Z" fill="url(#hc-alabaster)"/>
+    <path d="M 316 620 A 88 88 0 1 0 316 796 A 88 88 0 1 0 316 620 Z M 316 668 A 40 40 0 1 1 316 748 A 40 40 0 1 1 316 668 Z" fill="url(#hc-alabaster)"/>
+    <rect x="282" y="388" width="68" height="248" rx="18" fill="url(#hc-alabaster)"/>
+
+    <!-- Right concurrent delivery target node (Alabaster) -->
+    <path d="M 730 424 A 88 88 0 1 0 730 600 A 88 88 0 1 0 730 424 Z M 730 472 A 40 40 0 1 1 730 552 A 40 40 0 1 1 730 472 Z" fill="url(#hc-alabaster)"/>
+
+    <!-- Vermilion chaos pulse bolt bridging ingress race pair to target -->
+    <path d="M 412 316 L 568 316 L 512 464 L 634 464 L 464 736 L 502 548 L 392 548 Z" fill="url(#hc-vermilion)"/>
+    <rect x="598" y="656" width="196" height="58" rx="16" fill="url(#hc-vermilion)"/>
+  </g>
+</svg>

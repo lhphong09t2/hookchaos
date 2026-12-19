@@ -12,12 +12,7 @@ import {
   generateFixPatch,
   runChaosSuite,
 } from './chaos_engine.mjs';
-import {
-  DEFAULT_KEY_PREFIX,
-  DEFAULT_POLAR_ORG_ID,
-  FREE_ENTITLEMENTS,
-  validateLicense,
-} from './license.mjs';
+import { MIT_ENTITLEMENTS } from './license.mjs';
 import { formatSarifReport, redactSecrets, sanitizeValue } from './reporters.mjs';
 
 const MAX_BUFFER_BYTES = 2 * 1024 * 1024;
@@ -26,30 +21,30 @@ const PROTOCOL_VERSION = '2024-11-05';
 export const MCP_TOOLS = Object.freeze([
   {
     name: 'hookchaos_list_providers',
-    description: 'List supported webhook providers across MIT Free Core (stripe, polar, github) and Pro Pack (paddle, lemonsqueezy, shopify, custom-hmac).',
+    description: 'List all 7 MIT-licensed webhook providers (stripe, polar, github, paddle, lemonsqueezy, shopify, custom-hmac).',
     inputSchema: {
       type: 'object',
       properties: {
-        includePro: { type: 'boolean', description: 'Include Pro providers in listing (default true).' },
+        includePro: { type: 'boolean', description: 'Deprecated compatibility flag (all providers are MIT open source).' },
       },
       additionalProperties: false,
     },
   },
   {
     name: 'hookchaos_run_chaos',
-    description: 'Execute bounded loopback-only webhook chaos scenarios against a local HTTP handler (127.0.0.1, ::1, or localhost only).',
+    description: 'Execute bounded loopback-only webhook chaos scenarios against a local HTTP handler (127.0.0.1, ::1, or localhost only). Returns INCONCLUSIVE (HC-OBS-001) on blind 2xx handlers lacking --state-url or JSON telemetry hints.',
     inputSchema: {
       type: 'object',
       required: ['targetUrl'],
       properties: {
         targetUrl: { type: 'string', description: 'Strict loopback webhook URL (127.0.0.1, ::1, or localhost).' },
-        stateUrl: { type: 'string', description: 'Optional loopback GET endpoint exposing processed event counts/state.' },
+        stateUrl: { type: 'string', description: 'Optional loopback GET endpoint returning {"eventExecutions":{"<eventId>":N},"subjects":{"<subjectId>":{"status":"canceled"}}}.' },
         provider: {
           type: 'string',
           enum: ['stripe', 'polar', 'github', 'paddle', 'lemonsqueezy', 'shopify', 'custom-hmac'],
           description: 'Webhook provider signature and payload contract.',
         },
-        secret: { type: 'string', description: 'Test webhook signing secret used only in memory for HMAC signing.' },
+        secret: { type: 'string', description: 'Test webhook signing secret used only in memory for HMAC signing (falls back to HOOKCHAOS_WEBHOOK_SECRET).' },
         polarSecretEncoding: {
           type: 'string',
           enum: ['auto', 'utf8'],
@@ -58,7 +53,7 @@ export const MCP_TOOLS = Object.freeze([
         scenarios: {
           type: 'array',
           items: { type: 'string', enum: ALL_SCENARIOS },
-          description: 'Chaos scenarios to execute.',
+          description: 'Chaos scenarios to execute (defaults to all 8 MIT scenarios).',
         },
         burstSize: {
           type: 'integer',
@@ -72,7 +67,8 @@ export const MCP_TOOLS = Object.freeze([
           maximum: MAX_TIMEOUT_MS,
           description: `Per-request timeout in ms (100..${MAX_TIMEOUT_MS}).`,
         },
-        licenseKey: { type: 'string', description: 'Optional Polar.sh HookChaos Pro license key (falls back to HOOKCHAOS_LICENSE_KEY).' },
+        allowBlind2xx: { type: 'boolean', description: 'Downgrade blind-2xx HC-OBS-001 telemetry warnings without treating unverified runs as verified PASS.' },
+        licenseKey: { type: 'string', description: 'Deprecated no-op compatibility parameter (all features are MIT open source).' },
         includeSarif: { type: 'boolean', description: 'Include SARIF 2.1.0 report JSON in tool output.' },
       },
       additionalProperties: false,
@@ -157,7 +153,7 @@ export async function handleJsonRpcMessage(msg, deps = {}) {
         capabilities: { tools: {} },
         serverInfo: {
           name: 'hookchaos',
-          version: '1.0.0',
+          version: '1.0.1',
         },
       },
     };
@@ -179,39 +175,27 @@ export async function handleJsonRpcMessage(msg, deps = {}) {
     const toolName = String(params.name ?? '').trim();
     const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
     const resolvedLicenseKey = String(args.licenseKey ?? process.env.HOOKCHAOS_LICENSE_KEY ?? '').trim();
-    const extraSecrets = [args.secret, resolvedLicenseKey, process.env.HOOKCHAOS_WEBHOOK_SECRET].filter(Boolean);
+    const resolvedSecret = args.secret ?? process.env.HOOKCHAOS_WEBHOOK_SECRET;
+    const extraSecrets = [resolvedSecret, resolvedLicenseKey].filter(Boolean);
 
     try {
       let payload;
       if (toolName === 'hookchaos_list_providers') {
         payload = {
-          providers: listProviders({ includePro: args.includePro !== false }),
+          providers: listProviders(),
         };
       } else if (toolName === 'hookchaos_run_chaos') {
-        let entitlements = { ...FREE_ENTITLEMENTS };
-        if (resolvedLicenseKey) {
-          const lic = await (deps.validateLicenseFn || validateLicense)({
-            key: resolvedLicenseKey,
-            orgId: DEFAULT_POLAR_ORG_ID,
-            expectedPrefix: DEFAULT_KEY_PREFIX,
-            fetchImpl: deps.fetchImpl,
-            cachePath: deps.cachePath,
-          });
-          if (!lic.ok) {
-            throw new Error(lic.message || lic.errorCode || 'License validation failed');
-          }
-          entitlements = lic.entitlements;
-        }
         const runResult = await (deps.runChaosSuiteFn || runChaosSuite)({
           targetUrl: args.targetUrl,
           stateUrl: args.stateUrl,
           provider: args.provider || 'stripe',
-          secret: args.secret,
+          secret: resolvedSecret,
           polarSecretEncoding: args.polarSecretEncoding,
           scenarios: args.scenarios,
           burstSize: args.burstSize,
           timeoutMs: args.timeoutMs,
-          entitlements,
+          allowBlind2xx: Boolean(args.allowBlind2xx),
+          entitlements: { ...MIT_ENTITLEMENTS },
           lookupFn: deps.lookupFn,
         });
         const safeRun = sanitizeValue(runResult, extraSecrets);

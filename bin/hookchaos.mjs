@@ -14,9 +14,7 @@ import {
   runChaosSuite,
 } from '../src/chaos_engine.mjs';
 import {
-  DEFAULT_KEY_PREFIX,
-  DEFAULT_POLAR_ORG_ID,
-  FREE_ENTITLEMENTS,
+  MIT_ENTITLEMENTS,
   clearLicenseCache,
   getCachedLicenseStatus,
   validateLicense,
@@ -31,7 +29,7 @@ import {
   redactSecrets,
 } from '../src/reporters.mjs';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PKG_ROOT = path.resolve(__dirname, '..');
@@ -98,29 +96,26 @@ function writeErr(text) {
 
 function printHelp() {
   writeOut(
-    `HookChaos v${VERSION} — Loopback Webhook Chaos Harness & MCP Repair Server\n\n` +
+    `HookChaos v${VERSION} — MIT Loopback Webhook Chaos Harness & MCP Repair Server\n\n` +
       `Usage:\n` +
       `  hookchaos demo [--format text|json|sarif] [--json]\n` +
       `  hookchaos run --url <loopback-url> [options]\n` +
       `  hookchaos providers [--json]\n` +
-      `  hookchaos license validate --key <key> [--offline-only] [--json]\n` +
-      `  hookchaos license status [--json]\n` +
-      `  hookchaos license clear\n` +
       `  hookchaos mcp\n\n` +
       `Run Options:\n` +
       `  --url <url>            Strict loopback URL (127.0.0.1, ::1, or localhost only)\n` +
-      `  --state-url <url>      Optional loopback GET state endpoint\n` +
-      `  --provider <id>        MIT: stripe, polar, github | Pro: paddle, lemonsqueezy, shopify, custom-hmac\n` +
+      `  --state-url <url>      Optional loopback GET state endpoint returning {"eventExecutions":{...},"subjects":{...}}\n` +
+      `  --provider <id>        stripe, polar, github, paddle, lemonsqueezy, shopify, custom-hmac\n` +
       `  --secret <secret>      Webhook HMAC signing secret (or HOOKCHAOS_WEBHOOK_SECRET env)\n` +
       `  --scenarios <list>     Comma-separated: ${ALL_SCENARIOS.join(',')}\n` +
-      `  --burst <2..${MAX_BURST_SIZE}>        Concurrent Promise.all burst size (Pro, default 10)\n` +
+      `  --burst <2..${MAX_BURST_SIZE}>        Concurrent Promise.all burst size (default 10)\n` +
       `  --timeout-ms <ms>      Per-request timeout <= ${MAX_TIMEOUT_MS}ms (default 5000)\n` +
       `  --format <fmt>         text | json | junit | sarif (default text)\n` +
       `  --out <path>           Write formatted report to file\n` +
       `  --artifact-uri <uri>   Target handler path label for SARIF locations\n` +
       `  --polar-secret-encoding <auto|utf8> Polar HMAC key decoding mode (default auto)\n` +
-      `  --license-key <key>    Polar.sh Pro license key (or HOOKCHAOS_LICENSE_KEY env)\n` +
-      `  --fail-on-error        Exit 1 when any chaos finding fails (default true in CI)\n`,
+      `  --allow-blind-2xx      Treat bare 2xx without state/telemetry hints as warning instead of exit 1\n` +
+      `  --fail-on-error        Exit 1 when any chaos finding or inconclusive check fails (default true)\n`,
   );
 }
 
@@ -154,8 +149,10 @@ async function runOfflineDemo(flags) {
       }
       const eid = String(evt.id || evt.event_id || evt.delivery_id || evt.data?.event_id || 'evt_demo');
       execCounts[eid] = (execCounts[eid] || 0) + 1;
+      const obj = evt.data?.object || evt.data || evt;
+      const buggyStatus = String(obj.status || evt.status || 'active');
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ applied: true, duplicate: false, processedCount: execCounts[eid] }));
+      res.end(JSON.stringify({ applied: true, duplicate: false, processedCount: execCounts[eid], status: buggyStatus }));
       return;
     }
 
@@ -177,13 +174,25 @@ async function runOfflineDemo(flags) {
       const eid = String(evt.id || evt.event_id || evt.delivery_id || evt.data?.event_id || 'evt_demo');
       if (seen.has(eid)) {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ received: true, duplicate: true, processedCount: 1 }));
+        res.end(JSON.stringify({ received: true, duplicate: true, deduplicated: true, processedCount: 1 }));
         return;
       }
       seen.add(eid);
-      subjects[evt.data?.object?.id || evt.data?.id || evt.subject_id || 'sub_demo'] = { status: 'active' };
+      const obj = evt.data?.object || evt.data || evt;
+      const subId = String(obj.id || evt.subject_id || 'sub_demo');
+      const evtType = String(evt.type || evt.event_type || '');
+      const isTerminal = evtType.includes('deleted') || evtType.includes('canceled') || evtType.includes('revoked');
+      const incomingStatus = isTerminal ? 'canceled' : String(obj.status || evt.status || 'active');
+      const evtTs = Number.isFinite(Number(evt.created)) ? Number(evt.created) : Math.floor(Date.now() / 1000);
+      const existing = subjects[subId];
+      if (existing && (evtTs < existing.lastEventTs || existing.status === 'canceled')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ received: true, ignored: true, status: existing.status, processedCount: 1 }));
+        return;
+      }
+      subjects[subId] = { status: incomingStatus, lastEventTs: evtTs };
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ received: true, applied: true, duplicate: false, processedCount: 1 }));
+      res.end(JSON.stringify({ received: true, applied: true, duplicate: false, status: incomingStatus, processedCount: 1 }));
       return;
     }
 
@@ -199,13 +208,13 @@ async function runOfflineDemo(flags) {
       targetUrl: `${baseUrl}/demo/buggy`,
       provider: demoProvider,
       secret: demoSecret,
-      entitlements: FREE_ENTITLEMENTS,
+      entitlements: MIT_ENTITLEMENTS,
     });
     const hardenedRun = await runChaosSuite({
       targetUrl: `${baseUrl}/demo/hardened`,
       provider: demoProvider,
       secret: demoSecret,
-      entitlements: FREE_ENTITLEMENTS,
+      entitlements: MIT_ENTITLEMENTS,
     });
 
     const demoOk =
@@ -240,10 +249,11 @@ async function runOfflineDemo(flags) {
     } else {
       const beforeStatus = buggyRun.passed ? 'PASS' : 'FAIL';
       const afterStatus = hardenedRun.passed ? 'PASS' : 'FAIL';
+      const verifiedPassCount = hardenedRun.scenarios.filter((s) => s.status === 'PASS').length;
       writeOut(
         `HookChaos v${VERSION} Instant Offline Demo (provider=${demoProvider}, fixture=${summaryPayload.fixture}, $0 zero-signup)\n` +
           `Before (unhardened handler): ${beforeStatus} (${summaryPayload.beforeBuggy.findingsCount} findings: ${summaryPayload.beforeBuggy.ruleIds.join(', ')})\n` +
-          `After  (hardened handler):   ${afterStatus} (${summaryPayload.afterHardened.findingsCount} findings, ${hardenedRun.passed ? '100% idempotent' : 'check findings'})\n`,
+          `After  (hardened handler):   ${afterStatus} (${verifiedPassCount}/${hardenedRun.scenarios.length} scenarios verified, ${summaryPayload.afterHardened.findingsCount} findings, ${hardenedRun.passed ? '100% idempotent' : 'check findings'})\n`,
       );
     }
     return demoOk ? 0 : 1;
@@ -266,7 +276,7 @@ async function runCli(argv = process.argv.slice(2)) {
   }
 
   if (flags['org-id'] !== undefined) {
-    writeErr(`Error: --org-id override is disabled; license validation is pinned to FlowBench Lab orgId (${DEFAULT_POLAR_ORG_ID}).\n`);
+    writeErr('Error: --org-id is unsupported because HookChaos v1.0.1 is 100% MIT open source with zero external license calls.\n');
     return 2;
   }
 
@@ -286,7 +296,7 @@ async function runCli(argv = process.argv.slice(2)) {
   }
 
   if (cmd === 'providers') {
-    const list = listProviders({ includePro: true });
+    const list = listProviders();
     if (flags.json) {
       writeOut(`${JSON.stringify({ providers: list }, null, 2)}\n`);
     } else {
@@ -301,13 +311,11 @@ async function runCli(argv = process.argv.slice(2)) {
     const sub = positionals[1] || 'status';
     if (sub === 'clear') {
       clearLicenseCache(typeof flags['cache-path'] === 'string' ? flags['cache-path'] : undefined);
-      writeOut('Cleared HookChaos local license cache.\n');
+      writeOut('Cleared legacy HookChaos license cache. HookChaos v1.0.1 is 100% MIT open source.\n');
       return 0;
     }
     if (sub === 'status') {
-      const status = getCachedLicenseStatus({
-        cachePath: typeof flags['cache-path'] === 'string' ? flags['cache-path'] : undefined,
-      });
+      const status = getCachedLicenseStatus();
       writeOut(
         flags.json
           ? `${JSON.stringify(status, null, 2)}\n`
@@ -316,23 +324,15 @@ async function runCli(argv = process.argv.slice(2)) {
       return 0;
     }
     if (sub === 'validate') {
-      const key = typeof flags.key === 'string' ? flags.key : String(process.env.HOOKCHAOS_LICENSE_KEY ?? '');
-      const res = await validateLicense({
-        key,
-        orgId: DEFAULT_POLAR_ORG_ID,
-        expectedPrefix: DEFAULT_KEY_PREFIX,
-        offlineOnly: Boolean(flags['offline-only']),
-        forceRefresh: Boolean(flags['force-refresh']),
-        cachePath: typeof flags['cache-path'] === 'string' ? flags['cache-path'] : undefined,
-      });
+      const res = await validateLicense();
       writeOut(
         flags.json
           ? `${JSON.stringify(res, null, 2)}\n`
-          : `License validation: ok=${res.ok} licensed=${res.licensed} tier=${res.tier} source=${res.source}\n`,
+          : `Notice: ${res.message}\n`,
       );
-      return res.ok ? 0 : 1;
+      return 0;
     }
-    writeErr(`Unknown license subcommand '${sub}'.\n`);
+    writeErr(`Unknown license subcommand '${sub}'. HookChaos v1.0.1 is 100% MIT open source ($0).\n`);
     return 2;
   }
 
@@ -350,24 +350,9 @@ async function runCli(argv = process.argv.slice(2)) {
       ? flags['license-key']
       : String(process.env.HOOKCHAOS_LICENSE_KEY ?? '');
     const extraSecrets = [secret, licenseKey].filter(Boolean);
+    const allowBlind2xx = flags['allow-blind-2xx'] === true || flags['allow-blind-2xx'] === 'true';
 
     try {
-      let entitlements = { ...FREE_ENTITLEMENTS };
-      if (licenseKey) {
-        const lic = await validateLicense({
-          key: licenseKey,
-          orgId: DEFAULT_POLAR_ORG_ID,
-          expectedPrefix: DEFAULT_KEY_PREFIX,
-          offlineOnly: Boolean(flags['offline-only']),
-          cachePath: typeof flags['cache-path'] === 'string' ? flags['cache-path'] : undefined,
-        });
-        if (!lic.ok) {
-          writeErr(`License validation failed (${lic.errorCode || 'INVALID_LICENSE'}): ${redactSecrets(lic.message || 'Invalid key', extraSecrets)}\n`);
-          return 1;
-        }
-        entitlements = lic.entitlements;
-      }
-
       const scenarios = typeof flags.scenarios === 'string'
         ? flags.scenarios.split(',').map((s) => s.trim()).filter(Boolean)
         : undefined;
@@ -388,7 +373,8 @@ async function runCli(argv = process.argv.slice(2)) {
         scenarios,
         burstSize: flags.burst !== undefined ? Number(flags.burst) : undefined,
         timeoutMs: flags['timeout-ms'] !== undefined ? Number(flags['timeout-ms']) : undefined,
-        entitlements,
+        allowBlind2xx,
+        entitlements: MIT_ENTITLEMENTS,
       });
 
       const fmt = String(flags.format || 'text').toLowerCase();
@@ -417,11 +403,11 @@ async function runCli(argv = process.argv.slice(2)) {
       writeOut(rendered);
 
       const failOnError = flags['fail-on-error'] !== 'false';
-      if (failOnError && !runResult.passed) return 1;
+      if (failOnError && !runResult.exitOk) return 1;
       return 0;
     } catch (err) {
       writeErr(`${redactSecrets(err instanceof Error ? err.message : String(err), extraSecrets)}\n`);
-      return err?.code === 'ERR_PRO_LICENSE_REQUIRED' ? 3 : 1;
+      return 1;
     }
   }
 

@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#FAF8F4" />
   <title>Security Architecture — HookChaos | FlowBench Lab</title>
-  <meta name="description" content="HookChaos loopback SSRF guard, bounded concurrency and timeout controls, zero secret logging, and Polar.sh validation isolation." />
+  <meta name="description" content="HookChaos loopback SSRF guard, bounded concurrency and timeout controls, fail-closed HC-OBS-001 observability, zero secret logging, and zero external egress." />
   <link rel="canonical" href="https://lhphong09t2.github.io/hookchaos/security" />
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
   <link rel="icon" href="./assets/icon-128.png" type="image/png" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Security Architecture — HookChaos" />
-  <meta property="og:description" content="Strict 127.0.0.1/::1/localhost loopback enforcement, zero HTTP redirect following, and redacted SARIF/JUnit reporting." />
+  <meta property="og:description" content="Strict 127.0.0.1/::1/localhost loopback enforcement, zero HTTP redirect following, zero external egress, and redacted SARIF/JUnit reporting." />
   <meta property="og:url" content="https://lhphong09t2.github.io/hookchaos/security" />
   <meta property="og:image" content="https://lhphong09t2.github.io/hookchaos/assets/icon-128.png" />
   <meta name="twitter:card" content="summary" />
@@ -49,13 +49,13 @@
     </div>
 
     <div class="card">
-      <h2>2. Bounded Concurrency, Timeouts &amp; Buffers</h2>
-      <p><code>concurrency-burst</code> is strictly bounded to <code>2..50</code> requests, <code>partial-retry-storm</code> is capped at <code>50</code> total requests, every network request enforces <code>timeoutMs &lt;= 10000</code>, HTTP responses truncate at <code>64 KiB</code>, and the stdio MCP server caps frame buffers at <code>2 MiB</code>.</p>
+      <h2>2. Bounded Concurrency, Timeouts &amp; Observability</h2>
+      <p><code>concurrency-burst</code> is bounded to <code>2..50</code> requests, <code>partial-retry-storm</code> is capped at <code>50</code> requests, every loopback request enforces <code>timeoutMs &lt;= 10000</code>, HTTP responses truncate at <code>64 KiB</code>, and bare HTTP <code>2xx</code> targets lacking telemetry fail closed as <code>INCONCLUSIVE</code> (<code>HC-OBS-001</code>).</p>
     </div>
 
     <div class="card">
-      <h2>3. Zero Secret Logging &amp; Hashed License Cache</h2>
-      <p><code>src/reporters.mjs</code> redacts signing secrets (<code>whsec_*</code>, <code>polar_whs_*</code>), HMAC digests, and license keys before emitting JSON, XML-escaped JUnit, SARIF 2.1.0, or CLI errors. Local Pro license caching stores only <code>keySha256</code> and masked previews at <code>~/.hookchaos/license-cache.json</code>.</p>
+      <h2>3. 100% Zero External Egress &amp; Secret Redaction</h2>
+      <p>HookChaos makes zero outbound HTTP requests to external hosts. <code>src/reporters.mjs</code> redacts signing secrets (<code>whsec_*</code>, <code>polar_whs_*</code>) and HMAC digests across JSON, XML-escaped JUnit, SARIF 2.1.0, and CLI errors.</p>
     </div>
   </div>
 </body>

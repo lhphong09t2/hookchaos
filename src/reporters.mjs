@@ -87,6 +87,11 @@ const RULE_METADATA = Object.freeze({
     shortDescription: 'Loopback target failed or timed out during chaos probe',
     level: 'error',
   },
+  'HC-OBS-001': {
+    name: 'WebhookTelemetryUnobservableInconclusive',
+    shortDescription: 'Handler returned HTTP 2xx without deduplication/state telemetry (--state-url or JSON hints required to verify idempotency/ordering)',
+    level: 'warning',
+  },
 });
 
 /**
@@ -157,7 +162,7 @@ export function formatJunitXml(runResult, { extraSecrets = [] } = {}) {
   const scenarios = Array.isArray(clean.scenarios) ? clean.scenarios : [];
   const totalTests = scenarios.length;
   const failures = scenarios.filter((s) => !s.passed).length;
-  const skipped = scenarios.filter((s) => s.skipped).length;
+  const skipped = scenarios.filter((s) => s.skipped || (s.passed && s.status === 'INCONCLUSIVE')).length;
   const totalSec = (
     scenarios.reduce((acc, s) => acc + (Number(s.latency?.maxMs || 0) * Math.max(1, s.requestsSent || 1)), 0) / 1000
   ).toFixed(3);
@@ -181,6 +186,10 @@ export function formatJunitXml(runResult, { extraSecrets = [] } = {}) {
       lines.push(
         `      <failure message="${escapeXml(first.message)}" type="${escapeXml(first.ruleId)}">${escapeXml(body)}</failure>`,
       );
+    } else if (sc.status === 'INCONCLUSIVE') {
+      const fList = Array.isArray(sc.findings) ? sc.findings : [];
+      const msg = fList.map((f) => f.message).join(' | ') || 'Blind 2xx allowed via --allow-blind-2xx (telemetry unverified)';
+      lines.push(`      <skipped message="${escapeXml(`INCONCLUSIVE: ${msg}`)}" />`);
     }
     lines.push('    </testcase>');
   }
@@ -248,7 +257,7 @@ export function formatSarifReport(runResult, { extraSecrets = [], artifactUri = 
         tool: {
           driver: {
             name: 'HookChaos',
-            version: clean.version || '1.0.0',
+            version: clean.version || '1.0.1',
             informationUri: 'https://lhphong09t2.github.io/hookchaos/',
             rules,
           },
@@ -262,17 +271,50 @@ export function formatSarifReport(runResult, { extraSecrets = [], artifactUri = 
 }
 
 /**
+ * Condense runs of identical HTTP status codes when >3 probes ran so CLI and screenshots match verbatim.
+ */
+function formatStatusRuns(statuses = []) {
+  if (!Array.isArray(statuses) || statuses.length <= 3) {
+    return (statuses || []).join(',');
+  }
+  const groups = [];
+  for (const s of statuses) {
+    const code = String(s);
+    const last = groups[groups.length - 1];
+    if (last && last.code === code) {
+      last.count += 1;
+    } else {
+      groups.push({ code, count: 1 });
+    }
+  }
+  return groups.map((g) => (g.count > 1 ? `${g.code}x${g.count}` : g.code)).join(',');
+}
+
+/**
  * Format concise human-readable text output for terminal runs.
  */
 export function formatTextSummary(runResult, { extraSecrets = [] } = {}) {
   const clean = sanitizeValue(runResult, extraSecrets);
+  const incCount = Number(clean.summary?.inconclusiveScenarios ?? 0);
+  const errCount = Number(clean.summary?.errorScenarios ?? 0);
+  const resultLabel = errCount > 0
+    ? 'FAIL'
+    : incCount > 0
+      ? (clean.allowBlind2xx ? 'INCONCLUSIVE (blind 2xx allowed; unverified)' : 'INCONCLUSIVE')
+      : (clean.passed ? 'PASS' : 'FAIL');
   const lines = [
-    `HookChaos v${clean.version || '1.0.0'} | provider=${clean.provider} | tier=${clean.tier} | target=${clean.targetUrl} (${clean.resolvedIp})`,
-    `Result: ${clean.passed ? 'PASS' : 'FAIL'} (${clean.summary?.passedScenarios ?? 0}/${clean.summary?.totalScenarios ?? 0} scenarios, ${clean.summary?.totalRequests ?? 0} requests, ${clean.summary?.totalFindings ?? 0} findings)`,
+    `HookChaos v${clean.version || '1.0.1'} | provider=${clean.provider} | tier=${clean.tier || 'mit'} | target=${clean.targetUrl} (${clean.resolvedIp})`,
+    `Result: ${resultLabel} (${clean.summary?.passedScenarios ?? 0}/${clean.summary?.totalScenarios ?? 0} verified pass, ${incCount} inconclusive, ${clean.summary?.totalRequests ?? 0} requests, ${clean.summary?.totalFindings ?? 0} findings)`,
   ];
   for (const sc of clean.scenarios || []) {
-    const tag = sc.skipped ? 'SKIP' : sc.passed ? 'PASS' : 'FAIL';
-    lines.push(`  [${tag}] ${sc.scenario} (${sc.requestsSent} reqs, statuses=[${(sc.statuses || []).join(',')}], p95=${sc.latency?.p95Ms ?? 0}ms)`);
+    const tag = sc.skipped
+      ? 'SKIP'
+      : sc.status === 'INCONCLUSIVE'
+        ? 'INCONCLUSIVE'
+        : sc.passed
+          ? 'PASS'
+          : 'FAIL';
+    lines.push(`  [${tag}] ${sc.scenario} (${sc.requestsSent} reqs, statuses=[${formatStatusRuns(sc.statuses)}], p95=${sc.latency?.p95Ms ?? 0}ms)`);
     for (const f of sc.findings || []) {
       lines.push(`         -> ${f.ruleId}: ${f.message}`);
     }

@@ -1,18 +1,25 @@
 /**
  * Provider registry, canonical event payload builders, and HMAC webhook signing/verification.
- * Free Core (MIT): stripe, polar, github
- * Pro Pack: paddle, lemonsqueezy, shopify, custom-hmac
+ * 100% MIT Open Source: stripe, polar, github, paddle, lemonsqueezy, shopify, custom-hmac.
  */
 import crypto from 'node:crypto';
 
-export const FREE_PROVIDERS = Object.freeze(['stripe', 'polar', 'github']);
-export const PRO_PROVIDERS = Object.freeze(['paddle', 'lemonsqueezy', 'shopify', 'custom-hmac']);
+export const FREE_PROVIDERS = Object.freeze([
+  'stripe',
+  'polar',
+  'github',
+  'paddle',
+  'lemonsqueezy',
+  'shopify',
+  'custom-hmac',
+]);
+export const PRO_PROVIDERS = Object.freeze([]);
 
 export const PROVIDERS = Object.freeze({
   stripe: Object.freeze({
     id: 'stripe',
     name: 'Stripe',
-    tier: 'free',
+    tier: 'mit',
     supportsTimestampReplay: true,
     signatureHeader: 'stripe-signature',
     defaultEvent: 'checkout.session.completed',
@@ -27,7 +34,7 @@ export const PROVIDERS = Object.freeze({
   polar: Object.freeze({
     id: 'polar',
     name: 'Polar.sh (Standard Webhooks)',
-    tier: 'free',
+    tier: 'mit',
     supportsTimestampReplay: true,
     signatureHeader: 'webhook-signature',
     defaultEvent: 'order.paid',
@@ -42,7 +49,7 @@ export const PROVIDERS = Object.freeze({
   github: Object.freeze({
     id: 'github',
     name: 'GitHub Webhooks',
-    tier: 'free',
+    tier: 'mit',
     supportsTimestampReplay: false,
     signatureHeader: 'x-hub-signature-256',
     defaultEvent: 'marketplace_purchase.purchased',
@@ -56,7 +63,7 @@ export const PROVIDERS = Object.freeze({
   paddle: Object.freeze({
     id: 'paddle',
     name: 'Paddle Billing',
-    tier: 'pro',
+    tier: 'mit',
     supportsTimestampReplay: true,
     signatureHeader: 'paddle-signature',
     defaultEvent: 'transaction.completed',
@@ -71,7 +78,7 @@ export const PROVIDERS = Object.freeze({
   lemonsqueezy: Object.freeze({
     id: 'lemonsqueezy',
     name: 'Lemon Squeezy',
-    tier: 'pro',
+    tier: 'mit',
     supportsTimestampReplay: false,
     signatureHeader: 'x-signature',
     defaultEvent: 'order_created',
@@ -86,7 +93,7 @@ export const PROVIDERS = Object.freeze({
   shopify: Object.freeze({
     id: 'shopify',
     name: 'Shopify',
-    tier: 'pro',
+    tier: 'mit',
     supportsTimestampReplay: false,
     signatureHeader: 'x-shopify-hmac-sha256',
     defaultEvent: 'orders/paid',
@@ -100,7 +107,7 @@ export const PROVIDERS = Object.freeze({
   'custom-hmac': Object.freeze({
     id: 'custom-hmac',
     name: 'Custom HMAC',
-    tier: 'pro',
+    tier: 'mit',
     supportsTimestampReplay: true,
     signatureHeader: 'x-webhook-signature',
     defaultEvent: 'subscription.created',
@@ -115,11 +122,10 @@ export const PROVIDERS = Object.freeze({
 });
 
 /**
- * List provider definitions.
- * @param {{ includePro?: boolean }} [options]
+ * List provider definitions (all 7 providers unlocked under MIT Open Source).
  */
-export function listProviders({ includePro = true } = {}) {
-  return Object.values(PROVIDERS).filter((p) => includePro || p.tier === 'free');
+export function listProviders() {
+  return Object.values(PROVIDERS);
 }
 
 /**
@@ -138,11 +144,12 @@ export function getProvider(providerId) {
 }
 
 /**
- * Return true if provider belongs to Pro tier.
+ * Deprecated compatibility helper: all providers are unlocked under MIT in v1.0.1+.
  * @param {string} providerId
  */
 export function isProProvider(providerId) {
-  return getProvider(providerId).tier === 'pro';
+  getProvider(providerId);
+  return false;
 }
 
 function toBodyBuffer(rawBody) {
@@ -340,7 +347,7 @@ export function signWebhookPayload(providerId, rawBody, secret, options = {}) {
 
   const headers = {
     'content-type': 'application/json',
-    'user-agent': 'HookChaos/1.0.0',
+    'user-agent': 'HookChaos/1.0.1',
     'x-hookchaos-event-id': eventId,
     'x-hookchaos-provider': spec.id,
   };

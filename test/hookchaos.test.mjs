@@ -402,69 +402,24 @@ test('Providers sign/verify across all 7 providers, Polar UTF-8 SDK parity, rota
     true,
   );
 
-  // Free Core blocks Pro provider & Pro scenario
-  // Passing empty `{}` or `{ proProviders: true }` without a paid tier MUST NOT unlock Pro tier
-  await assert.rejects(
-    () =>
-      runChaosSuite({
-        targetUrl: 'http://127.0.0.1:49999/hook',
-        provider: 'stripe',
-        scenarios: ['concurrency-burst'],
-        entitlements: {},
-      }),
-    (err) => err.code === 'ERR_PRO_LICENSE_REQUIRED',
-  );
-  await assert.rejects(
-    () =>
-      runChaosSuite({
-        targetUrl: 'http://127.0.0.1:49999/hook',
-        provider: 'paddle',
-        scenarios: ['valid-baseline'],
-        entitlements: { proProviders: true },
-      }),
-    (err) => err.code === 'ERR_PRO_LICENSE_REQUIRED',
-  );
-
-  // Paid tiers ('pro', 'team', 'org') returned by validateLicense() MUST unlock Pro scenarios & providers
-  const tierSrv = await startLoopbackHarnessServer(secret);
+  // All 7 providers & 8 scenarios run unlocked under MIT Open Source (zero license keys required)
+  const mitSrv = await startLoopbackHarnessServer(secret);
   try {
-    for (const tier of ['pro', 'team', 'org']) {
-      const paidRes = await runChaosSuite({
-        targetUrl: `${tierSrv.baseUrl}/hardened/webhook`,
-        stateUrl: `${tierSrv.baseUrl}/hardened/state`,
-        provider: 'paddle',
-        secret,
-        scenarios: ['concurrency-burst'],
-        burstSize: 4,
-        entitlements: { tier, licensed: true, proProviders: true, concurrencyBurst: true, outOfOrderMatrix: true },
-      });
-      assert.equal(paidRes.passed, true, `Expected tier '${tier}' to run Pro provider & burst cleanly`);
-      assert.equal(paidRes.tier, tier);
-    }
+    const paddleMitRes = await runChaosSuite({
+      targetUrl: `${mitSrv.baseUrl}/hardened/webhook`,
+      stateUrl: `${mitSrv.baseUrl}/hardened/state`,
+      provider: 'paddle',
+      secret,
+      scenarios: ['concurrency-burst', 'out-of-order-matrix', 'partial-retry-storm'],
+      burstSize: 4,
+      entitlements: FREE_ENTITLEMENTS,
+    });
+    assert.equal(paddleMitRes.passed, true, `Expected MIT Free Core to unlock all providers & scenarios: ${JSON.stringify(paddleMitRes.findings)}`);
+    assert.equal(paddleMitRes.tier, 'mit');
+    assert.equal(paddleMitRes.status, 'PASS');
   } finally {
-    await tierSrv.close();
+    await mitSrv.close();
   }
-
-  await assert.rejects(
-    () =>
-      runChaosSuite({
-        targetUrl: 'http://127.0.0.1:49999/hook',
-        provider: 'paddle',
-        entitlements: FREE_ENTITLEMENTS,
-      }),
-    (err) => err.code === 'ERR_PRO_LICENSE_REQUIRED',
-  );
-
-  await assert.rejects(
-    () =>
-      runChaosSuite({
-        targetUrl: 'http://127.0.0.1:49999/hook',
-        provider: 'stripe',
-        scenarios: ['concurrency-burst'],
-        entitlements: FREE_ENTITLEMENTS,
-      }),
-    (err) => err.code === 'ERR_PRO_LICENSE_REQUIRED',
-  );
 
   await assert.rejects(
     () =>
@@ -583,137 +538,31 @@ test('bad-signature mutates real HMAC on all 7 providers, localhost dual-stack w
   }
 });
 
-test('Polar license pins orgId & HOOK- prefix, fails closed on data.valid=false and corrupt expiresAt', async () => {
+test('MIT zero-egress license shim performs 0 outbound requests and unlocks all scenarios', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hookchaos-lic-'));
   const cachePath = path.join(tmpDir, 'license-cache.json');
-  const testKey = 'HOOK-TEST-PRO-99887766';
-  let fetchCalls = 0;
-
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error('Zero external network egress permitted in MIT validateLicense');
+  };
   try {
-    // Reject foreign org override
-    const foreignOrgRes = await validateLicense({
-      key: testKey,
-      orgId: '11111111-1111-1111-1111-111111111111',
-      cachePath,
-      fetchImpl: async () => {
-        throw new Error('Should not contact Polar for mismatched orgId');
-      },
-    });
-    assert.equal(foreignOrgRes.ok, false);
-    assert.equal(foreignOrgRes.errorCode, 'ORG_ID_MISMATCH');
+    fs.writeFileSync(cachePath, '{"legacy":true}', 'utf8');
+    const mitRes = await validateLicense({ key: 'ANY-LEGACY-KEY' });
+    assert.equal(mitRes.ok, true);
+    assert.equal(mitRes.licensed, true);
+    assert.equal(mitRes.tier, 'mit');
+    assert.equal(mitRes.source, 'mit-open-source');
+    assert.equal(mitRes.entitlements.concurrencyBurst, true);
+    assert.equal(mitRes.entitlements.proProviders, true);
 
-    // Reject cross-product key prefix
-    const wrongPrefixRes = await validateLicense({
-      key: 'CLIP-WRONG-PRODUCT-1234',
-      cachePath,
-      fetchImpl: async () => {
-        throw new Error('Should not contact Polar for wrong prefix');
-      },
-    });
-    assert.equal(wrongPrefixRes.ok, false);
-    assert.equal(wrongPrefixRes.errorCode, 'WRONG_PRODUCT_KEY');
+    const statusRes = getCachedLicenseStatus();
+    assert.equal(statusRes.licensed, true);
+    assert.equal(statusRes.tier, 'mit');
 
-    // Fail closed when data.valid === false even if status === 'granted'
-    const invalidBoolRes = await validateLicense({
-      key: testKey,
-      cachePath,
-      fetchImpl: async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ valid: false, status: 'granted' }),
-      }),
-    });
-    assert.equal(invalidBoolRes.ok, false);
-    assert.equal(invalidBoolRes.errorCode, 'LICENSE_NOT_ACTIVE');
-
-    // Fail closed on unparseable expires_at
-    const badExpiresRes = await validateLicense({
-      key: testKey,
-      cachePath,
-      fetchImpl: async () => ({
-        ok: true,
-        status: 200,
-        json: async () => ({ valid: true, status: 'granted', expires_at: 'not-a-timestamp' }),
-      }),
-    });
-    assert.equal(badExpiresRes.ok, false);
-    assert.equal(badExpiresRes.errorCode, 'INVALID_EXPIRES_AT');
-
-    // Live valid Polar validation
-    const liveRes = await validateLicense({
-      key: testKey,
-      cachePath,
-      nowMs: 1_700_000_000_000,
-      fetchImpl: async (url, init) => {
-        fetchCalls += 1;
-        assert.equal(url, 'https://api.polar.sh/v1/customer-portal/license-keys/validate');
-        const body = JSON.parse(init.body);
-        assert.equal(body.key, testKey);
-        assert.equal(body.organization_id, 'd6e64041-29e5-41e6-a9f7-bc841952453e');
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            valid: true,
-            status: 'granted',
-            benefit: { properties: { tier: 'pro' } },
-          }),
-        };
-      },
-    });
-    assert.equal(liveRes.ok, true);
-    assert.equal(liveRes.licensed, true);
-    assert.equal(liveRes.source, 'polar-live');
-    assert.equal(fetchCalls, 1);
-
-    const rawCache = fs.readFileSync(cachePath, 'utf8');
-    assert.equal(rawCache.includes(testKey), false);
-
-    // Tampered foreign orgId in cache must fail closed in getCachedLicenseStatus
-    const tamperedCache = { ...JSON.parse(rawCache), organizationId: '11111111-1111-1111-1111-111111111111' };
-    const tamperedPath = path.join(tmpDir, 'tampered-cache.json');
-    fs.writeFileSync(tamperedPath, JSON.stringify(tamperedCache), 'utf8');
-    assert.equal(getCachedLicenseStatus({ cachePath: tamperedPath, nowMs: 1_700_000_010_000 }).licensed, false);
-
-    // Fresh cache hit & offline grace & 404 eviction
-    const cacheRes = await validateLicense({
-      key: testKey,
-      cachePath,
-      nowMs: 1_700_000_000_000 + 60_000,
-      fetchImpl: async () => {
-        throw new Error('Should not hit network while cache TTL is fresh');
-      },
-    });
-    assert.equal(cacheRes.ok, true);
-    assert.equal(cacheRes.source, 'cache');
-
-    const graceRes = await validateLicense({
-      key: testKey,
-      cachePath,
-      nowMs: 1_700_000_000_000 + 24 * 60 * 60 * 1000,
-      fetchImpl: async () => {
-        throw new Error('ECONNREFUSED');
-      },
-    });
-    assert.equal(graceRes.ok, true);
-    assert.equal(graceRes.source, 'offline-grace');
-
-    const revokedRes = await validateLicense({
-      key: testKey,
-      cachePath,
-      forceRefresh: true,
-      nowMs: 1_700_000_000_000 + 25 * 60 * 60 * 1000,
-      fetchImpl: async () => ({
-        ok: false,
-        status: 404,
-        text: async () => '{"detail":"Not found"}',
-      }),
-    });
-    assert.equal(revokedRes.ok, false);
-    assert.equal(revokedRes.errorCode, 'POLAR_HTTP_404');
+    clearLicenseCache(cachePath);
     assert.equal(fs.existsSync(cachePath), false);
   } finally {
-    clearLicenseCache(cachePath);
+    globalThis.fetch = origFetch;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -878,12 +727,12 @@ test('CLI demo & MCP E2E: multi-header framing, >2MiB guard, notifications, --or
     assert.equal(parsedFrames[1].error.code, -32600);
     assert.equal(parsedFrames[2].error.code, -32600);
     assert.equal(parsedFrames[3].id, 12);
-    assert.equal(JSON.parse(parsedFrames[3].result.content[0].text).providers.length, 3);
+    assert.equal(JSON.parse(parsedFrames[3].result.content[0].text).providers.length, 7);
 
-    // 6. Standard NDJSON stdio MCP run + HOOKCHAOS_LICENSE_KEY env check
+    // 6. Standard NDJSON stdio MCP run + HOOKCHAOS_WEBHOOK_SECRET env fallback without args.secret
     const mcpChild = spawn(process.execPath, [CLI_PATH, 'mcp'], {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, HOOKCHAOS_LICENSE_KEY: '' },
+      env: { ...process.env, HOOKCHAOS_WEBHOOK_SECRET: secret },
     });
     const responses = [];
     let outBuf = '';
@@ -915,15 +764,198 @@ test('CLI demo & MCP E2E: multi-header framing, >2MiB guard, notifications, --or
       method: 'tools/call',
       params: {
         name: 'hookchaos_run_chaos',
-        arguments: { targetUrl: `${srv.baseUrl}/hardened/webhook`, provider: 'stripe', secret },
+        arguments: { targetUrl: `${srv.baseUrl}/hardened/webhook`, provider: 'stripe' },
       },
     });
     mcpChild.stdin.end();
     assert.equal(await new Promise((resolve) => mcpChild.on('close', resolve)), 0);
     assert.equal(responses.length, 4);
     assert.equal(JSON.parse(responses.find((r) => r.id === 3).result.content[0].text).run.passed, false);
-    assert.equal(JSON.parse(responses.find((r) => r.id === 4).result.content[0].text).run.passed, true);
+    const hardenedMcpRun = JSON.parse(responses.find((r) => r.id === 4).result.content[0].text).run;
+    assert.equal(hardenedMcpRun.passed, true);
+    assert.equal(hardenedMcpRun.tier, 'mit');
   } finally {
     await srv.close();
+  }
+});
+
+test('blind HTTP 200 {"received":true} yields INCONCLUSIVE (HC-OBS-001) without false PASS, respects --allow-blind-2xx, and proves or catches via --state-url', async () => {
+  const secret = 'whsec_blind_200_obs_test';
+  const state = { eventExecutions: Object.create(null), subjects: Object.create(null), seen: new Set(), observedSubjects: new Set(), buggyMode: false };
+  const server = http.createServer(async (req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (req.method === 'GET' && reqUrl.pathname === '/state') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ eventExecutions: state.eventExecutions, subjects: state.subjects }));
+      return;
+    }
+    if (req.method === 'GET' && reqUrl.pathname === '/empty-state') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      const nonTerminalSubjects = Object.fromEntries(
+        [...state.observedSubjects].map((id) => [id, { status: 'unknown_weird' }]),
+      );
+      res.end(JSON.stringify({ eventExecutions: {}, subjects: nonTerminalSubjects }));
+      return;
+    }
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const rawBuf = Buffer.concat(chunks);
+    const sig = verifyWebhookSignature('stripe', rawBuf, req.headers, secret, { toleranceSec: 300 });
+    if (!sig.ok) {
+      res.writeHead(401);
+      res.end();
+      return;
+    }
+    let evt;
+    try {
+      evt = JSON.parse(rawBuf.toString('utf8'));
+    } catch {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+    const eid = String(evt.id || 'evt_unknown');
+    if (!state.buggyMode && state.seen.has(eid)) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ received: true })); // blind 200!
+      return;
+    }
+    state.seen.add(eid);
+    state.eventExecutions[eid] = (state.eventExecutions[eid] || 0) + 1;
+    const obj = evt.data?.object || evt;
+    const subId = String(obj.id || 'sub_blind');
+    state.observedSubjects.add(subId);
+    const isTerminal = String(evt.type || '').includes('deleted');
+    const existing = state.subjects[subId];
+    if (state.buggyMode || !existing || existing.status !== 'canceled') {
+      state.subjects[subId] = { status: isTerminal ? 'canceled' : (obj.status || 'active') };
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ received: true })); // blind 200 even on first execution!
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // 1. Without --state-url: all 4 idempotency/state scenarios MUST return INCONCLUSIVE + HC-OBS-001 (NOT passed)
+    const incRun = await runChaosSuite({
+      targetUrl: `${baseUrl}/hook`,
+      provider: 'stripe',
+      secret,
+      burstSize: 5,
+    });
+    assert.equal(incRun.passed, false);
+    assert.equal(incRun.exitOk, false);
+    assert.equal(incRun.status, 'INCONCLUSIVE');
+    assert.equal(incRun.inconclusive, true);
+    for (const scName of ['duplicate-replay', 'concurrency-burst', 'out-of-order-matrix', 'partial-retry-storm']) {
+      const sc = incRun.scenarios.find((s) => s.scenario === scName);
+      assert.equal(sc?.status, 'INCONCLUSIVE', `Expected ${scName} to be INCONCLUSIVE`);
+      assert.equal(sc?.observabilityVerified, false);
+      assert.ok(sc?.findings.some((f) => f.ruleId === 'HC-OBS-001'));
+    }
+    const textInc = formatTextSummary(incRun);
+    assert.match(textInc, /Result: INCONCLUSIVE/);
+    assert.equal(textInc.includes('100% idempotent'), false);
+
+    // 2. CLI exits 1 on blind 200, exits 0 ONLY with --allow-blind-2xx while keeping passed=false / INCONCLUSIVE
+    const cliStrict = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [CLI_PATH, 'run', '--url', `${baseUrl}/hook`, '--provider', 'stripe', '--secret', secret, '--burst', '4']);
+      child.on('close', resolve);
+    });
+    assert.equal(cliStrict, 1);
+
+    const cliAllowed = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [
+        CLI_PATH, 'run', '--url', `${baseUrl}/hook`, '--provider', 'stripe', '--secret', secret, '--burst', '4', '--allow-blind-2xx', '--format', 'json',
+      ]);
+      let out = '';
+      child.stdout.on('data', (d) => (out += d.toString()));
+      child.on('close', (code) => resolve({ code, out }));
+    });
+    assert.equal(cliAllowed.code, 0);
+    const allowedDoc = JSON.parse(cliAllowed.out);
+    assert.equal(allowedDoc.passed, false);
+    assert.equal(allowedDoc.status, 'INCONCLUSIVE');
+
+    // 3. With --state-url on hardened blind-200 handler: verifies PASS!
+    const verifiedRun = await runChaosSuite({
+      targetUrl: `${baseUrl}/hook`,
+      stateUrl: `${baseUrl}/state`,
+      provider: 'stripe',
+      secret,
+      burstSize: 5,
+    });
+    assert.equal(verifiedRun.passed, true, `Expected --state-url to verify blind-200 handler: ${JSON.stringify(verifiedRun.findings)}`);
+    assert.equal(verifiedRun.status, 'PASS');
+
+    // 4. With --state-url on buggy handler returning blind 200: catches double-execution & state regression!
+    state.buggyMode = true;
+    state.seen.clear();
+    const caughtRun = await runChaosSuite({
+      targetUrl: `${baseUrl}/hook`,
+      stateUrl: `${baseUrl}/state`,
+      provider: 'stripe',
+      secret,
+      burstSize: 5,
+    });
+    assert.equal(caughtRun.passed, false);
+    assert.equal(caughtRun.status, 'FAIL');
+    const ruleIds = new Set(caughtRun.findings.map((f) => f.ruleId));
+    assert.ok(ruleIds.has('HC-IDEM-001'));
+    assert.ok(ruleIds.has('HC-CONC-001'));
+    assert.ok(ruleIds.has('HC-OOO-001'));
+    assert.ok(ruleIds.has('HC-RETRY-001'));
+
+    // 5. Empty or non-terminal/untracked --state-url objects MUST still trigger INCONCLUSIVE (HC-OBS-001), never false PASS
+    state.buggyMode = false;
+    state.seen.clear();
+    state.observedSubjects.clear();
+    const untrackedRun = await runChaosSuite({
+      targetUrl: `${baseUrl}/hook`,
+      stateUrl: `${baseUrl}/empty-state`,
+      provider: 'stripe',
+      secret,
+      burstSize: 4,
+    });
+    assert.ok(state.observedSubjects.size >= 1, 'Expected live run to observe at least one subjectId');
+    assert.equal(untrackedRun.passed, false);
+    assert.equal(untrackedRun.status, 'INCONCLUSIVE');
+    for (const scName of ['duplicate-replay', 'concurrency-burst', 'out-of-order-matrix', 'partial-retry-storm']) {
+      const sc = untrackedRun.scenarios.find((s) => s.scenario === scName);
+      assert.equal(sc?.status, 'INCONCLUSIVE', `Expected empty/non-terminal --state-url ${scName} to be INCONCLUSIVE`);
+      assert.ok(sc?.findings.some((f) => f.ruleId === 'HC-OBS-001'));
+    }
+    const allowRun = await runChaosSuite({
+      targetUrl: `${baseUrl}/hook`,
+      stateUrl: `${baseUrl}/empty-state`,
+      provider: 'stripe',
+      secret,
+      burstSize: 4,
+      allowBlind2xx: true,
+    });
+    const junit = formatJunitXml(allowRun);
+    const skippedTagCount = (junit.match(/<skipped\b/g) || []).length;
+    assert.ok(skippedTagCount >= 4, `Expected >=4 <skipped> nodes, got ${skippedTagCount}`);
+    assert.match(junit, new RegExp(`<testsuite\\b[^>]*skipped="${skippedTagCount}"`));
+
+    // 6. formatTextSummary collapses >3 repeated codes natively while keeping <=3 verbatim comma-separated
+    const summaryText = formatTextSummary({
+      version: '1.0.1',
+      provider: 'stripe',
+      tier: 'mit',
+      targetUrl: 'http://127.0.0.1:8080/hook',
+      resolvedIp: '127.0.0.1',
+      passed: true,
+      summary: { passedScenarios: 2, totalScenarios: 2, inconclusiveScenarios: 0, errorScenarios: 0, totalRequests: 23, totalFindings: 0 },
+      scenarios: [
+        { scenario: 'concurrency-burst', requestsSent: 20, statuses: Array(20).fill(200), passed: true, latency: { p95Ms: 1.5 } },
+        { scenario: 'out-of-order-matrix', requestsSent: 3, statuses: [200, 200, 200], passed: true, latency: { p95Ms: 0.4 } },
+      ],
+    });
+    assert.match(summaryText, /concurrency-burst \(20 reqs, statuses=\[200x20\],/);
+    assert.match(summaryText, /out-of-order-matrix \(3 reqs, statuses=\[200,200,200\],/);
+  } finally {
+    await new Promise((r) => server.close(r));
   }
 });

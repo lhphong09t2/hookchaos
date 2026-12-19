@@ -1,5 +1,5 @@
 name: 'HookChaos Webhook Chaos Gate'
-description: 'Run offline loopback webhook chaos scenarios (concurrency bursts, out-of-order billing matrices, HMAC checks) with JUnit & SARIF 2.1.0 output.'
+description: 'Run offline MIT loopback webhook chaos scenarios (concurrency bursts, out-of-order billing matrices, HMAC checks) with JUnit & SARIF 2.1.0 output.'
 author: 'FlowBench Lab'
 branding:
   icon: 'shield'
@@ -10,11 +10,11 @@ inputs:
     description: 'Strict loopback webhook URL (http://127.0.0.1:<port>/..., http://localhost:<port>/..., or http://[::1]:<port>/...).'
     required: true
   state-url:
-    description: 'Optional loopback GET endpoint reporting processed event execution counters or subject states.'
+    description: 'Optional loopback GET endpoint reporting {"eventExecutions":{"<eventId>":N},"subjects":{"<subjectId>":{"status":"canceled"}}}.'
     required: false
     default: ''
   provider:
-    description: 'Webhook provider: stripe, polar, github (MIT Free Core) or paddle, lemonsqueezy, shopify, custom-hmac (Pro).'
+    description: 'Webhook provider (MIT Open Source): stripe, polar, github, paddle, lemonsqueezy, shopify, custom-hmac.'
     required: false
     default: 'stripe'
   webhook-secret:
@@ -22,11 +22,11 @@ inputs:
     required: false
     default: ''
   scenarios:
-    description: 'Comma-separated scenario list (default runs all scenarios enabled by current tier).'
+    description: 'Comma-separated scenario list (default runs all 8 MIT scenarios).'
     required: false
     default: ''
   burst:
-    description: 'Concurrent Promise.all burst size (2..50, Pro).'
+    description: 'Concurrent Promise.all burst size (2..50).'
     required: false
     default: '10'
   timeout-ms:
@@ -45,10 +45,10 @@ inputs:
     description: 'Target handler file URI recorded inside SARIF 2.1.0 results.'
     required: false
     default: 'webhook-handler'
-  license-key:
-    description: 'Optional Polar.sh HookChaos Pro license key.'
+  allow-blind-2xx:
+    description: 'Set to true to treat blind-2xx unobservable checks (HC-OBS-001) as warnings without non-zero exit.'
     required: false
-    default: ''
+    default: 'false'
   polar-secret-encoding:
     description: 'Optional Polar HMAC key decoding mode: auto (Standard Webhooks base64) or utf8 (@polar-sh/sdk UTF-8).'
     required: false
@@ -80,7 +80,7 @@ runs:
         HC_FORMAT: ${{ inputs.format }}
         HC_OUT_FILE: ${{ inputs.output-file }}
         HC_ARTIFACT_URI: ${{ inputs.artifact-uri }}
-        HC_LICENSE_KEY: ${{ inputs.license-key }}
+        HC_ALLOW_BLIND_2XX: ${{ inputs.allow-blind-2xx }}
         HC_POLAR_ENCODING: ${{ inputs.polar-secret-encoding }}
       run: |
         RESOLVED_SECRET="${HC_SECRET:-${HOOKCHAOS_WEBHOOK_SECRET:-}}"
@@ -89,9 +89,6 @@ runs:
           exit 2
         fi
         export HOOKCHAOS_WEBHOOK_SECRET="$RESOLVED_SECRET"
-        if [ -n "$HC_LICENSE_KEY" ]; then
-          export HOOKCHAOS_LICENSE_KEY="$HC_LICENSE_KEY"
-        fi
         args=(
           run
           "--url=$HC_TARGET_URL"
@@ -101,6 +98,9 @@ runs:
           "--format=$HC_FORMAT"
           "--artifact-uri=$HC_ARTIFACT_URI"
         )
+        if [ "$HC_ALLOW_BLIND_2XX" = "true" ]; then
+          args+=("--allow-blind-2xx")
+        fi
         if [ -n "$HC_POLAR_ENCODING" ]; then
           args+=("--polar-secret-encoding=$HC_POLAR_ENCODING")
         fi

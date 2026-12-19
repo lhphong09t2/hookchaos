@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#FAF8F4" />
   <title>Support — HookChaos | FlowBench Lab</title>
-  <meta name="description" content="Direct engineering support, Polar.sh license troubleshooting, and zero-secret reporting guidelines for HookChaos." />
+  <meta name="description" content="Engineering support, --state-url telemetry integration, and zero-secret reporting guidelines for HookChaos." />
   <link rel="canonical" href="https://lhphong09t2.github.io/hookchaos/support" />
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
   <link rel="icon" href="./assets/icon-128.png" type="image/png" />
@@ -44,15 +44,15 @@
     <p class="meta">Effective 2026-12-19 &middot; Publisher: FlowBench Lab &middot; Email: <code>lhphong09t2@gmail.com</code></p>
 
     <div class="card">
-      <h2>1. Direct Contact</h2>
-      <p>For licensing, CI setup, or security disclosures, contact FlowBench Lab at <a href="mailto:lhphong09t2@gmail.com">lhphong09t2@gmail.com</a> (1-business-day initial response). Never paste live webhook signing secrets or raw license keys into emails.</p>
+      <h2>1. Direct Contact &amp; Issues</h2>
+      <p>Open issues at <a href="https://github.com/lhphong09t2/hookchaos/issues">github.com/lhphong09t2/hookchaos/issues</a> or contact FlowBench Lab at <a href="mailto:lhphong09t2@gmail.com">lhphong09t2@gmail.com</a>. Never paste live webhook signing secrets into emails or issue reports.</p>
     </div>
 
     <div class="card">
       <h2>2. Common Troubleshooting</h2>
       <ul>
         <li><strong>Loopback Guard Error (<code>ERR_SSRF_LOOPBACK_ONLY</code>):</strong> Verify your target uses <code>http://127.0.0.1:&lt;port&gt;</code>, <code>http://[::1]:&lt;port&gt;</code>, or <code>http://localhost:&lt;port&gt;</code>.</li>
-        <li><strong>Pro Scenarios Blocked:</strong> Always pass <code>--license-key</code> or set <code>HOOKCHAOS_LICENSE_KEY</code> when running <code>hookchaos run</code> (HookChaos uses the local cache to validate your key offline; run <code>hookchaos license validate --key &lt;key&gt;</code> to refresh it).</li>
+        <li><strong>Inconclusive Telemetry (<code>HC-OBS-001</code>):</strong> Return JSON telemetry hints (<code>duplicate: true</code>, <code>ignored: true</code>, <code>applied: true</code>) from your test handler or supply <code>--state-url</code> returning <code>{"eventExecutions":{...},"subjects":{...}}</code>. Pass <code>--allow-blind-2xx</code> only if intentionally running black-box HTTP smoke probes.</li>
       </ul>
     </div>
   </div>

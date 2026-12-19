@@ -190,7 +190,8 @@
       </a>
       <nav aria-label="Primary">
         <a href="#scenarios">Chaos Suite</a>
-        <a href="#pricing">Pricing</a>
+        <a href="#observability">Observability</a>
+        <a href="#license">MIT License</a>
         <a href="./security.html">Security</a>
         <a href="./privacy.html">Privacy</a>
         <a href="./eula.html">EULA</a>
@@ -201,10 +202,10 @@
 
     <section class="hero">
       <div>
-        <span class="eyebrow">FlowBench Lab &middot; Loopback-Only CLI, CI Gate &amp; MCP Server</span>
+        <span class="eyebrow">FlowBench Lab &middot; MIT Open Source CLI, CI Gate &amp; MCP Server ($0)</span>
         <h1>Break webhook race bugs on localhost before Stripe or Polar does.</h1>
         <p class="lead">
-          Unlike <strong>ngrok + manual curl replay</strong> that sends one sequential happy-path event at a time, <code>@flowbench-lab/hookchaos</code> fires offline N-way <code>concurrency-burst</code> probes, <code>out-of-order</code> billing transitions, and tampered HMAC tags strictly against <code>127.0.0.1</code>, <code>::1</code>, and <code>localhost</code>, emitting JUnit XML, <code>SARIF 2.1.0</code>, and <code>MCP</code> repair patches.
+          Unlike <strong>ngrok + manual curl replay</strong> that sends one sequential happy-path event at a time, <code>hookchaos</code> (<code>github:lhphong09t2/hookchaos</code>) fires offline N-way <code>concurrency-burst</code> probes, <code>out-of-order</code> billing transitions, and tampered HMAC tags strictly against <code>127.0.0.1</code>, <code>::1</code>, and <code>localhost</code>, emitting JUnit XML, <code>SARIF 2.1.0</code>, and <code>MCP</code> repair patches with zero external egress.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#quickstart">Try Zero-Signup Demo</a>
@@ -212,20 +213,21 @@
         </div>
       </div>
       <div>
-        <pre><code>$ npx @flowbench-lab/hookchaos demo
-HookChaos v1.0.0 Instant Offline Demo (provider=stripe, fixture=stripe-sample-events.json, $0 zero-signup)
-Before (unhardened handler): FAIL (5 findings: HC-SEC-001, HC-SEC-002, HC-IDEM-001, HC-PARSE-500)
-After  (hardened handler):   PASS (0 findings, 100% idempotent)
+        <pre><code>$ npx github:lhphong09t2/hookchaos demo
+HookChaos v1.0.1 Instant Offline Demo (provider=stripe, fixture=stripe-sample-events.json, $0 zero-signup)
+Before (unhardened handler): FAIL (8 findings: HC-SEC-001, HC-SEC-002, HC-IDEM-001, HC-PARSE-500, HC-CONC-001, HC-OOO-001, HC-RETRY-001)
+After  (hardened handler):   PASS (8/8 scenarios verified, 0 findings, 100% idempotent)
 
-$ npx @flowbench-lab/hookchaos run \
+$ npx github:lhphong09t2/hookchaos run \
   --url http://127.0.0.1:4010/webhooks/stripe \
+  --state-url http://127.0.0.1:4010/webhooks/state \
   --burst 25 --format sarif --out hookchaos.sarif</code></pre>
       </div>
     </section>
 
     <section id="scenarios">
       <h2 class="section-heading">Built for Real Webhook Failure Modes</h2>
-      <p class="section-sub">Zero heavy dependencies on Node.js ESM (&gt;=20) with strict loopback-only SSRF enforcement and redacted reporting.</p>
+      <p class="section-sub">Zero heavy dependencies on Node.js ESM (&gt;=20) with strict loopback-only SSRF enforcement, fail-closed observability, and redacted reporting.</p>
       <div class="grid-3">
         <div class="card">
           <h3>HMAC &amp; Replay Verification</h3>
@@ -233,76 +235,73 @@ $ npx @flowbench-lab/hookchaos run \
         </div>
         <div class="card">
           <h3>N-Way Concurrency &amp; Ordering</h3>
-          <p>Fires bounded <code>Promise.all</code> bursts (up to 50 simultaneous identical deliveries) and out-of-order billing matrices (cancel before create, stale update after cancel) to catch TOCTOU double-credits and state resurrections.</p>
+          <p>Fires bounded <code>Promise.all</code> bursts (up to 50 simultaneous identical deliveries), <code>partial-retry-storm</code> waves, and out-of-order billing matrices (cancel before create, stale update after cancel) to catch TOCTOU double-credits and state resurrections.</p>
         </div>
         <div class="card">
           <h3>SARIF CI Gate &amp; Stdio MCP Loop</h3>
-          <p>Drops cleanly into GitHub Actions via <code>action.yml</code> (JUnit XML + <code>SARIF 2.1.0</code>) or runs as a <code>stdio</code> JSON-RPC 2.0 <code>MCP</code> server so AI coding agents run chaos, diagnose findings, and generate atomic fixes.</p>
+          <p>Drops cleanly into GitHub Actions via <code>lhphong09t2/hookchaos@v1</code> (JUnit XML + <code>SARIF 2.1.0</code>) or runs as a <code>stdio</code> JSON-RPC 2.0 <code>MCP</code> server so AI coding agents run chaos, diagnose findings, and generate atomic fixes.</p>
         </div>
       </div>
     </section>
 
     <section id="quickstart" style="margin-bottom: 42px;">
-      <h2 class="section-heading">Stdio MCP Repair Loop</h2>
+      <h2 class="section-heading">Stdio MCP Repair Loop &amp; Observability Schema</h2>
       <p class="section-sub">Expose <code>hookchaos_list_providers</code>, <code>hookchaos_run_chaos</code>, <code>hookchaos_diagnose_handler</code>, and <code>hookchaos_generate_fix_patch</code> to any MCP client.</p>
       <pre><code>{
   "mcpServers": {
     "hookchaos": {
       "command": "npx",
-      "args": ["-y", "@flowbench-lab/hookchaos", "mcp"]
+      "args": ["-y", "github:lhphong09t2/hookchaos", "mcp"]
     }
   }
 }</code></pre>
     </section>
 
-    <section id="pricing">
-      <h2 class="section-heading">Transparent Pricing</h2>
-      <p class="section-sub">Commercial Pro keys are billed via Polar.sh Merchant of Record and cached locally using SHA-256 digests with a 7-day offline CI grace window.</p>
-      <div class="grid-4">
+    <section id="observability" style="margin-bottom: 42px;">
+      <h2 class="section-heading">Fail-Closed Observability (<code>HC-OBS-001</code>)</h2>
+      <p class="section-sub">Handlers returning blind <code>HTTP 200 {"received":true}</code> without idempotency telemetry report <code>INCONCLUSIVE</code> instead of falsely passing. Provide either structured JSON hints (<code>duplicate: true</code>, <code>applied: true</code>, <code>ignored: true</code>) or a local <code>--state-url</code> GET JSON endpoint:</p>
+      <pre><code>{
+  "eventExecutions": { "evt_123": 1 },
+  "subjects": { "sub_456": { "status": "canceled" } }
+}</code></pre>
+    </section>
+
+    <section id="license">
+      <h2 class="section-heading">100% MIT Open Source</h2>
+      <p class="section-sub">Every provider, chaos scenario, SARIF/JUnit reporter, and MCP repair tool is free under the MIT License with zero external egress or account signup.</p>
+      <div class="grid-3">
         <div class="card">
-          <h3>MIT Free Core</h3>
+          <h3>MIT Open Source</h3>
           <div class="price">$0</div>
           <ul>
-            <li>Providers: <code>stripe</code>, <code>polar</code>, <code>github</code></li>
-            <li><code>valid-baseline</code>, <code>bad-signature</code>, <code>timestamp-replay</code>, <code>duplicate-replay</code>, <code>malformed-payload</code></li>
-            <li>JUnit XML, SARIF 2.1.0, GitHub Action &amp; stdio MCP</li>
+            <li>All 7 providers: <code>stripe</code>, <code>polar</code>, <code>github</code>, <code>paddle</code>, <code>lemonsqueezy</code>, <code>shopify</code>, <code>custom-hmac</code></li>
+            <li>All 8 scenarios: baseline, HMAC, stale replay, duplicate replay, malformed JSON, <code>concurrency-burst</code>, <code>out-of-order-matrix</code>, <code>partial-retry-storm</code></li>
+            <li>JUnit XML, SARIF 2.1.0, GitHub Action &amp; stdio MCP server</li>
           </ul>
         </div>
         <div class="card">
-          <h3>Pro Solo</h3>
-          <div class="price">$49</div>
-          <p>One-time license &middot; 2 seats</p>
+          <h3>Zero External Egress</h3>
+          <div class="price">$0</div>
           <ul>
-            <li>All Free Core capabilities</li>
-            <li><code>paddle</code>, <code>lemonsqueezy</code>, <code>shopify</code>, <code>custom-hmac</code></li>
-            <li><code>concurrency-burst</code>, <code>out-of-order-matrix</code>, <code>partial-retry-storm</code></li>
+            <li>Strict <code>127.0.0.1</code> / <code>::1</code> / <code>localhost</code> IP pinning</li>
+            <li>Zero HTTP redirects &amp; zero cloud metadata access</li>
+            <li>Secrets and signatures redacted across every output</li>
           </ul>
         </div>
         <div class="card">
-          <h3>Pro Team</h3>
-          <div class="price">$149/yr</div>
-          <p>Annual license &middot; 10 seats</p>
+          <h3>Done-For-You Hardening</h3>
+          <div class="price">Async PR</div>
           <ul>
-            <li>Full Pro provider &amp; chaos suite</li>
-            <li>Shared team CI runners</li>
-            <li>7-day offline validation grace</li>
-          </ul>
-        </div>
-        <div class="card">
-          <h3>Pro Org</h3>
-          <div class="price">$299/yr</div>
-          <p>Annual license &middot; 30 seats</p>
-          <ul>
-            <li>Full Pro provider &amp; chaos suite</li>
-            <li>Organization-wide CI pipelines</li>
-            <li>Direct email support SLA</li>
+            <li>Need production billing migration or webhook hardening shipped cleanly?</li>
+            <li>Repository: <a href="https://github.com/lhphong09t2/hookchaos">github.com/lhphong09t2/hookchaos</a></li>
+            <li>Email: <a href="mailto:lhphong09t2@gmail.com">lhphong09t2@gmail.com</a></li>
           </ul>
         </div>
       </div>
     </section>
 
     <footer>
-      <span>&copy; 2026 FlowBench Lab &middot; HookChaos v1.0.0</span>
+      <span>&copy; 2026 FlowBench Lab &middot; HookChaos v1.0.1 (MIT)</span>
       <span>
         <a href="./security.html">Security</a> &middot;
         <a href="./privacy.html">Privacy</a> &middot;

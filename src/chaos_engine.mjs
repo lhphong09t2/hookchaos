@@ -1,7 +1,6 @@
 /**
- * HookChaos bounded loopback webhook chaos engine.
- * Free Core (MIT): valid-baseline, bad-signature, timestamp-replay, duplicate-replay, malformed-payload
- * Pro Pack: concurrency-burst (Promise.all <= 50), out-of-order-matrix, partial-retry-storm
+ * HookChaos bounded loopback webhook chaos engine (100% MIT Open Source).
+ * Includes all 8 scenarios across 7 providers with strict zero-egress loopback pinning.
  */
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -12,7 +11,7 @@ import {
   getProvider,
   signWebhookPayload,
 } from './providers.mjs';
-import { FREE_ENTITLEMENTS } from './license.mjs';
+import { MIT_ENTITLEMENTS } from './license.mjs';
 import { redactSecrets } from './reporters.mjs';
 
 export const FREE_SCENARIOS = Object.freeze([
@@ -38,7 +37,7 @@ export const MAX_RESPONSE_BODY_BYTES = 64 * 1024;
 export const MAX_STORM_REQUESTS = 50;
 
 const NON_TERMINAL_STATES = new Set(['active', 'paid', 'purchased', 'open', 'completed']);
-const PAID_TIERS = new Set(['pro', 'team', 'org']);
+const TERMINAL_STATES = new Set(['canceled', 'cancelled', 'deleted', 'revoked', 'voided', 'closed']);
 
 export class ChaosConfigError extends Error {
   constructor(message, code = 'ERR_CHAOS_CONFIG') {
@@ -286,9 +285,9 @@ function countFreshExecutions(responses) {
   };
 }
 
-function resolveRequestedScenarios(rawScenarios, licensed) {
+function resolveRequestedScenarios(rawScenarios) {
   if (!rawScenarios || rawScenarios.length === 0) {
-    return licensed ? [...ALL_SCENARIOS] : [...FREE_SCENARIOS];
+    return [...ALL_SCENARIOS];
   }
   const list = rawScenarios.map((s) => String(s ?? '').trim().toLowerCase()).filter(Boolean);
   for (const s of list) {
@@ -298,17 +297,25 @@ function resolveRequestedScenarios(rawScenarios, licensed) {
         'ERR_UNKNOWN_SCENARIO',
       );
     }
-    if (PRO_SCENARIOS.includes(s) && !licensed) {
-      throw new ProLicenseRequiredError(
-        `Scenario '${s}' requires a HookChaos Pro license ($49 Solo / $149/yr Team / $299/yr Org). MIT Free Core supports: ${FREE_SCENARIOS.join(', ')}.`,
-      );
-    }
   }
   const unique = [...new Set(list)];
   if (!unique.includes('valid-baseline')) {
     unique.unshift('valid-baseline');
   }
   return unique;
+}
+
+function buildObservabilityFinding({ scenario, httpStatus, allowBlind2xx }) {
+  return {
+    ruleId: 'HC-OBS-001',
+    severity: allowBlind2xx ? 'warning' : 'error',
+    scenario,
+    message:
+      `Handler returned HTTP 2xx without deduplication/state telemetry for '${scenario}', so invariants remain unverified (INCONCLUSIVE). ` +
+      `Provide --state-url returning {"eventExecutions":{"<eventId>":1},"subjects":{"<subjectId>":{"status":"canceled"}}} ` +
+      `or return JSON hints (duplicate:true / ignored:true / applied:true), or pass --allow-blind-2xx to suppress non-zero exit.`,
+    httpStatus: httpStatus || 200,
+  };
 }
 
 function buildTamperedSignatureHeaders(providerId, rawBody, secret, signed, polarSecretEncoding = 'auto') {
@@ -376,7 +383,9 @@ async function runValidBaselineScenario(targetInfo, providerSpec, secret, timeou
 
   return {
     scenario: 'valid-baseline',
-    tier: 'free',
+    tier: 'mit',
+    status: findings.length === 0 ? 'PASS' : 'FAIL',
+    observabilityVerified: true,
     passed: findings.length === 0,
     skipped: false,
     requestsSent: 1,
@@ -437,7 +446,9 @@ async function runBadSignatureScenario(targetInfo, providerSpec, secret, timeout
 
   return {
     scenario: 'bad-signature',
-    tier: 'free',
+    tier: 'mit',
+    status: findings.length === 0 ? 'PASS' : 'FAIL',
+    observabilityVerified: true,
     passed: findings.length === 0,
     skipped: false,
     requestsSent: 2,
@@ -451,7 +462,9 @@ async function runTimestampReplayScenario(targetInfo, providerSpec, secret, time
   if (!providerSpec.supportsTimestampReplay) {
     return {
       scenario: 'timestamp-replay',
-      tier: 'free',
+      tier: 'mit',
+      status: 'PASS',
+      observabilityVerified: true,
       passed: true,
       skipped: true,
       skipReason: `Provider '${providerSpec.id}' does not carry a signed header timestamp.`,
@@ -507,7 +520,9 @@ async function runTimestampReplayScenario(targetInfo, providerSpec, secret, time
 
   return {
     scenario: 'timestamp-replay',
-    tier: 'free',
+    tier: 'mit',
+    status: findings.length === 0 ? 'PASS' : 'FAIL',
+    observabilityVerified: true,
     passed: findings.length === 0,
     skipped: false,
     requestsSent: 1,
@@ -517,7 +532,15 @@ async function runTimestampReplayScenario(targetInfo, providerSpec, secret, time
   };
 }
 
-async function runDuplicateReplayScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding) {
+async function runDuplicateReplayScenario(
+  targetInfo,
+  stateTargetInfo,
+  providerSpec,
+  secret,
+  timeoutMs,
+  polarSecretEncoding,
+  allowBlind2xx = false,
+) {
   const payload = buildWebhookPayload(providerSpec.id, { sequence: 103 });
   const signed = signWebhookPayload(providerSpec.id, payload.rawBody, secret, {
     eventId: payload.eventId,
@@ -597,37 +620,64 @@ async function runDuplicateReplayScenario(targetInfo, stateTargetInfo, providerS
     });
   }
 
-  if (beforeState && afterState) {
-    if (beforeState.eventExecutions && afterState.eventExecutions) {
-      const beforeCount = Number(beforeState.eventExecutions[payload.eventId] ?? 0);
-      const afterCount = Number(afterState.eventExecutions[payload.eventId] ?? 0);
-      if (afterCount - beforeCount > 1) {
-        findings.push({
-          ruleId: 'HC-IDEM-001',
-          severity: 'error',
-          scenario: 'duplicate-replay',
-          message: `Loopback state recorded ${afterCount - beforeCount} executions for duplicate event '${payload.eventId}' (expected <= 1).`,
-          httpStatus: second.status,
-        });
-      }
-    } else if (Number.isFinite(beforeState.processedCount) && Number.isFinite(afterState.processedCount)) {
-      const delta = Number(afterState.processedCount) - Number(beforeState.processedCount);
-      if (delta > 1) {
-        findings.push({
-          ruleId: 'HC-IDEM-001',
-          severity: 'error',
-          scenario: 'duplicate-replay',
-          message: `Loopback state processedCount incremented by ${delta} across duplicate event '${payload.eventId}' (expected <= 1).`,
-          httpStatus: second.status,
-        });
-      }
+  let stateObserved = false;
+  if (beforeState && afterState && beforeState.eventExecutions && afterState.eventExecutions) {
+    const beforeCount = Number(beforeState.eventExecutions[payload.eventId] ?? 0);
+    const afterCount = Number(afterState.eventExecutions[payload.eventId] ?? 0);
+    const delta = afterCount - beforeCount;
+    if (delta > 1) {
+      findings.push({
+        ruleId: 'HC-IDEM-001',
+        severity: 'error',
+        scenario: 'duplicate-replay',
+        message: `Loopback state recorded ${delta} executions for duplicate event '${payload.eventId}' (expected <= 1).`,
+        httpStatus: second.status,
+      });
     }
+    if (Object.prototype.hasOwnProperty.call(afterState.eventExecutions, payload.eventId) && Number.isFinite(delta) && delta >= 1) {
+      stateObserved = true;
+    }
+  } else if (beforeState && afterState && Number.isFinite(beforeState.processedCount) && Number.isFinite(afterState.processedCount)) {
+    const delta = Number(afterState.processedCount) - Number(beforeState.processedCount);
+    if (delta > 1) {
+      findings.push({
+        ruleId: 'HC-IDEM-001',
+        severity: 'error',
+        scenario: 'duplicate-replay',
+        message: `Loopback state processedCount incremented by ${delta} across duplicate event '${payload.eventId}' (expected <= 1).`,
+        httpStatus: second.status,
+      });
+    }
+  }
+  const responseObserved =
+    second.status === 409 ||
+    execStats.explicitDeduplicated >= 1 ||
+    (execStats.minCounter !== null &&
+      execStats.maxCounter !== null &&
+      execStats.minCounter === execStats.maxCounter &&
+      execStats.explicitFresh === 1);
+  const observabilityVerified = stateObserved || responseObserved;
+
+  let status = 'PASS';
+  if (findings.length > 0) {
+    status = 'FAIL';
+  } else if (!observabilityVerified) {
+    findings.push(
+      buildObservabilityFinding({
+        scenario: 'duplicate-replay',
+        httpStatus: second.status || first.status || 200,
+        allowBlind2xx,
+      }),
+    );
+    status = 'INCONCLUSIVE';
   }
 
   return {
     scenario: 'duplicate-replay',
-    tier: 'free',
-    passed: findings.length === 0,
+    tier: 'mit',
+    status,
+    observabilityVerified,
+    passed: status === 'PASS' || (status === 'INCONCLUSIVE' && allowBlind2xx),
     skipped: false,
     requestsSent: 2,
     statuses: [first.status, second.status],
@@ -671,7 +721,9 @@ async function runMalformedPayloadScenario(targetInfo, providerSpec, secret, tim
 
   return {
     scenario: 'malformed-payload',
-    tier: 'free',
+    tier: 'mit',
+    status: findings.length === 0 ? 'PASS' : 'FAIL',
+    observabilityVerified: true,
     passed: findings.length === 0,
     skipped: false,
     requestsSent: 1,
@@ -681,7 +733,16 @@ async function runMalformedPayloadScenario(targetInfo, providerSpec, secret, tim
   };
 }
 
-async function runConcurrencyBurstScenario(targetInfo, stateTargetInfo, providerSpec, secret, burstSize, timeoutMs, polarSecretEncoding) {
+async function runConcurrencyBurstScenario(
+  targetInfo,
+  stateTargetInfo,
+  providerSpec,
+  secret,
+  burstSize,
+  timeoutMs,
+  polarSecretEncoding,
+  allowBlind2xx = false,
+) {
   const payload = buildWebhookPayload(providerSpec.id, { sequence: 201 });
   const signed = signWebhookPayload(providerSpec.id, payload.rawBody, secret, {
     eventId: payload.eventId,
@@ -747,24 +808,48 @@ async function runConcurrencyBurstScenario(targetInfo, stateTargetInfo, provider
     });
   }
 
+  let stateObserved = false;
   if (beforeState && afterState && beforeState.eventExecutions && afterState.eventExecutions) {
     const beforeCount = Number(beforeState.eventExecutions[payload.eventId] ?? 0);
     const afterCount = Number(afterState.eventExecutions[payload.eventId] ?? 0);
-    if (afterCount - beforeCount > 1) {
+    const delta = afterCount - beforeCount;
+    if (delta > 1) {
       findings.push({
         ruleId: 'HC-CONC-001',
         severity: 'error',
         scenario: 'concurrency-burst',
-        message: `State endpoint recorded ${afterCount - beforeCount} executions for single concurrent event '${payload.eventId}'.`,
+        message: `State endpoint recorded ${delta} executions for single concurrent event '${payload.eventId}'.`,
         httpStatus: 200,
       });
     }
+    if (Object.prototype.hasOwnProperty.call(afterState.eventExecutions, payload.eventId) && Number.isFinite(delta) && delta >= 1) {
+      stateObserved = true;
+    }
+  }
+  const responseObserved =
+    responses.some((r) => r.status === 409) || execStats.explicitDeduplicated >= 1;
+  const observabilityVerified = stateObserved || responseObserved;
+
+  let status = 'PASS';
+  if (findings.length > 0) {
+    status = 'FAIL';
+  } else if (!observabilityVerified) {
+    findings.push(
+      buildObservabilityFinding({
+        scenario: 'concurrency-burst',
+        httpStatus: responses[0]?.status || 200,
+        allowBlind2xx,
+      }),
+    );
+    status = 'INCONCLUSIVE';
   }
 
   return {
     scenario: 'concurrency-burst',
-    tier: 'pro',
-    passed: findings.length === 0,
+    tier: 'mit',
+    status,
+    observabilityVerified,
+    passed: status === 'PASS' || (status === 'INCONCLUSIVE' && allowBlind2xx),
     skipped: false,
     burstSize,
     requestsSent: burstSize,
@@ -781,7 +866,22 @@ function isNonTerminalStateObj(obj) {
   return NON_TERMINAL_STATES.has(st) || NON_TERMINAL_STATES.has(fin);
 }
 
-async function runOutOfOrderMatrixScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding) {
+function isTerminalStateObj(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  const st = String(obj.status ?? '').trim().toLowerCase();
+  const fin = String(obj.financial_status ?? obj.currentStatus ?? '').trim().toLowerCase();
+  return TERMINAL_STATES.has(st) || TERMINAL_STATES.has(fin);
+}
+
+async function runOutOfOrderMatrixScenario(
+  targetInfo,
+  stateTargetInfo,
+  providerSpec,
+  secret,
+  timeoutMs,
+  polarSecretEncoding,
+  allowBlind2xx = false,
+) {
   const lifecycle = providerSpec.orderedLifecycle;
   const terminalEvent = lifecycle[lifecycle.length - 1];
   const initialEvent = lifecycle[0];
@@ -883,10 +983,37 @@ async function runOutOfOrderMatrixScenario(targetInfo, stateTargetInfo, provider
     }
   }
 
+  const stateObserved = Boolean(
+    afterState &&
+      afterState.subjects &&
+      Object.prototype.hasOwnProperty.call(afterState.subjects, subjectId) &&
+      isTerminalStateObj(afterState.subjects[subjectId]),
+  );
+  const responseObserved = lateResponses.some(
+    (res) => res.status === 409 || res.json?.ignored === true || (res.json && isTerminalStateObj(res.json)),
+  );
+  const observabilityVerified = stateObserved || responseObserved;
+
+  let status = 'PASS';
+  if (findings.length > 0) {
+    status = 'FAIL';
+  } else if (!observabilityVerified) {
+    findings.push(
+      buildObservabilityFinding({
+        scenario: 'out-of-order-matrix',
+        httpStatus: lateResponses[0]?.status || 200,
+        allowBlind2xx,
+      }),
+    );
+    status = 'INCONCLUSIVE';
+  }
+
   return {
     scenario: 'out-of-order-matrix',
-    tier: 'pro',
-    passed: findings.length === 0,
+    tier: 'mit',
+    status,
+    observabilityVerified,
+    passed: status === 'PASS' || (status === 'INCONCLUSIVE' && allowBlind2xx),
     skipped: false,
     requestsSent: responses.length,
     statuses: responses.map((x) => x.res.status),
@@ -895,7 +1022,15 @@ async function runOutOfOrderMatrixScenario(targetInfo, stateTargetInfo, provider
   };
 }
 
-async function runPartialRetryStormScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding) {
+async function runPartialRetryStormScenario(
+  targetInfo,
+  stateTargetInfo,
+  providerSpec,
+  secret,
+  timeoutMs,
+  polarSecretEncoding,
+  allowBlind2xx = false,
+) {
   const nowSec = Math.floor(Date.now() / 1000);
   const sharedEventIds = [
     `evt_storm_${crypto.randomUUID().slice(0, 8)}`,
@@ -997,7 +1132,9 @@ async function runPartialRetryStormScenario(targetInfo, stateTargetInfo, provide
     });
   }
 
+  let stateObserved = false;
   if (beforeState && afterState && afterState.eventExecutions) {
+    let observedCount = 0;
     for (const eid of sharedEventIds) {
       const delta = Number(afterState.eventExecutions[eid] ?? 0) - Number(beforeState.eventExecutions?.[eid] ?? 0);
       if (delta > 1) {
@@ -1010,13 +1147,36 @@ async function runPartialRetryStormScenario(targetInfo, stateTargetInfo, provide
         });
         break;
       }
+      if (Object.prototype.hasOwnProperty.call(afterState.eventExecutions, eid) && Number.isFinite(delta) && delta >= 1) {
+        observedCount += 1;
+      }
     }
+    stateObserved = observedCount === sharedEventIds.length && sharedEventIds.length > 0;
+  }
+  const responseObserved =
+    allResponses.some((r) => r.status === 409) || execStats.explicitDeduplicated >= 1;
+  const observabilityVerified = stateObserved || responseObserved;
+
+  let status = 'PASS';
+  if (findings.length > 0) {
+    status = 'FAIL';
+  } else if (!observabilityVerified) {
+    findings.push(
+      buildObservabilityFinding({
+        scenario: 'partial-retry-storm',
+        httpStatus: allResponses[0]?.status || 200,
+        allowBlind2xx,
+      }),
+    );
+    status = 'INCONCLUSIVE';
   }
 
   return {
     scenario: 'partial-retry-storm',
-    tier: 'pro',
-    passed: findings.length === 0,
+    tier: 'mit',
+    status,
+    observabilityVerified,
+    passed: status === 'PASS' || (status === 'INCONCLUSIVE' && allowBlind2xx),
     skipped: false,
     requestsSent: allResponses.length,
     statuses: allResponses.map((r) => r.status),
@@ -1098,6 +1258,14 @@ export function diagnoseFindings(runResultOrFindings, extraSecrets = []) {
       rootCause: 'Malformed JSON body threw an uncaught SyntaxError returning HTTP 500.',
       repairSteps: [
         'Wrap JSON.parse(rawBody) in try/catch after signature validation and return HTTP 400 with a safe error code.',
+      ],
+    },
+    'HC-OBS-001': {
+      title: 'Blind HTTP 2xx without deduplication or state telemetry (INCONCLUSIVE)',
+      rootCause: 'Webhook endpoint returned HTTP 2xx without execution/deduplication response hints or a --state-url endpoint, so idempotency and state ordering could not be proven.',
+      repairSteps: [
+        'Pass --state-url pointing to a local GET endpoint returning {"eventExecutions":{"<eventId>":1},"subjects":{"<subjectId>":{"status":"canceled"}}}.',
+        'Or return JSON telemetry fields from your handler ({ received: true, duplicate: true } on repeats, { ignored: true, status: existing.status } on stale out-of-order hits).',
       ],
     },
   };
@@ -1186,25 +1354,15 @@ export function generateFixPatch(providerId = 'stripe', ruleIds = []) {
 export async function runChaosSuite(options = {}) {
   const startedAtUtc = new Date().toISOString();
   const providerSpec = getProvider(options.provider || 'stripe');
-  const entitlements = options.entitlements || FREE_ENTITLEMENTS;
-  const licensed = Boolean(
-    entitlements &&
-      PAID_TIERS.has(entitlements.tier) &&
-      (entitlements.proProviders || entitlements.concurrencyBurst),
-  );
-
-  if (providerSpec.tier === 'pro' && !(licensed && entitlements.proProviders)) {
-    throw new ProLicenseRequiredError(
-      `Provider '${providerSpec.id}' requires a HookChaos Pro license ($49 Solo / $149/yr Team / $299/yr Org). MIT Free Core includes: stripe, polar, github.`,
-    );
-  }
+  const entitlements = options.entitlements || MIT_ENTITLEMENTS;
+  const allowBlind2xx = Boolean(options.allowBlind2xx);
 
   const targetInfo = await assertLoopbackTarget(options.targetUrl, { lookupFn: options.lookupFn });
   const stateTargetInfo = options.stateUrl
     ? await assertLoopbackTarget(options.stateUrl, { lookupFn: options.lookupFn })
     : null;
 
-  const scenarios = resolveRequestedScenarios(options.scenarios, licensed);
+  const scenarios = resolveRequestedScenarios(options.scenarios);
   const timeoutMs = clampTimeoutMs(options.timeoutMs);
   const burstSize = scenarios.includes('concurrency-burst')
     ? validateBurstSize(options.burstSize)
@@ -1221,38 +1379,48 @@ export async function runChaosSuite(options = {}) {
     } else if (scenario === 'timestamp-replay') {
       results.push(await runTimestampReplayScenario(targetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding));
     } else if (scenario === 'duplicate-replay') {
-      results.push(await runDuplicateReplayScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding));
+      results.push(await runDuplicateReplayScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding, allowBlind2xx));
     } else if (scenario === 'malformed-payload') {
       results.push(await runMalformedPayloadScenario(targetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding));
     } else if (scenario === 'concurrency-burst') {
-      results.push(await runConcurrencyBurstScenario(targetInfo, stateTargetInfo, providerSpec, secret, burstSize, timeoutMs, polarSecretEncoding));
+      results.push(await runConcurrencyBurstScenario(targetInfo, stateTargetInfo, providerSpec, secret, burstSize, timeoutMs, polarSecretEncoding, allowBlind2xx));
     } else if (scenario === 'out-of-order-matrix') {
-      results.push(await runOutOfOrderMatrixScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding));
+      results.push(await runOutOfOrderMatrixScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding, allowBlind2xx));
     } else if (scenario === 'partial-retry-storm') {
-      results.push(await runPartialRetryStormScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding));
+      results.push(await runPartialRetryStormScenario(targetInfo, stateTargetInfo, providerSpec, secret, timeoutMs, polarSecretEncoding, allowBlind2xx));
     }
   }
 
   const allFindings = results.flatMap((r) => r.findings);
-  const passedCount = results.filter((r) => r.passed).length;
-  const failedCount = results.filter((r) => !r.passed).length;
+  const passedCount = results.filter((r) => r.status === 'PASS').length;
+  const inconclusiveCount = results.filter((r) => r.status === 'INCONCLUSIVE').length;
+  const errorCount = results.filter((r) => r.status === 'FAIL').length;
   const skippedCount = results.filter((r) => r.skipped).length;
+  const overallStatus = errorCount > 0 ? 'FAIL' : inconclusiveCount > 0 ? 'INCONCLUSIVE' : 'PASS';
+  const verifiedPass = errorCount === 0 && inconclusiveCount === 0;
+  const exitOk = errorCount === 0 && (inconclusiveCount === 0 || allowBlind2xx);
 
   return {
     schemaVersion: 1,
     tool: 'HookChaos',
-    version: '1.0.0',
+    version: '1.0.1',
     startedAtUtc,
     finishedAtUtc: new Date().toISOString(),
     targetUrl: targetInfo.href,
     resolvedIp: targetInfo.resolvedIp,
     provider: providerSpec.id,
-    tier: licensed ? entitlements.tier : 'free',
-    passed: failedCount === 0,
+    tier: entitlements?.tier || 'mit',
+    status: overallStatus,
+    inconclusive: inconclusiveCount > 0,
+    allowBlind2xx,
+    passed: verifiedPass,
+    exitOk,
     summary: {
       totalScenarios: results.length,
       passedScenarios: passedCount,
-      failedScenarios: failedCount,
+      inconclusiveScenarios: inconclusiveCount,
+      failedScenarios: errorCount + (allowBlind2xx ? 0 : inconclusiveCount),
+      errorScenarios: errorCount,
       skippedScenarios: skippedCount,
       totalRequests: results.reduce((sum, r) => sum + (r.requestsSent || 0), 0),
       totalFindings: allFindings.length,

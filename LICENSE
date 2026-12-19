@@ -19,13 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-Commercial Pro Pack Notice:
-The MIT Free Core encompasses all CLI tooling, SSRF guard, MIT providers
-(stripe, polar, github), core scenarios (valid-baseline, bad-signature, timestamp-replay,
-duplicate-replay, malformed-payload), JUnit/SARIF reporters, GitHub Action,
-and stdio MCP server. Commercial Pro chaos modules (concurrency-burst,
-out-of-order-matrix, partial-retry-storm) and Pro providers (paddle,
-lemonsqueezy, shopify, custom-hmac) require a valid FlowBench Lab license key
-validated via Polar.sh.

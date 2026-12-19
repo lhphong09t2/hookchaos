@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#FAF8F4" />
   <title>Privacy Policy — HookChaos | FlowBench Lab</title>
-  <meta name="description" content="HookChaos Privacy Policy: 100% local loopback execution, zero telemetry, hashed local license caching, and optional Polar.sh validation." />
+  <meta name="description" content="HookChaos Privacy Policy: 100% local loopback execution, zero telemetry, and zero external network egress." />
   <link rel="canonical" href="https://lhphong09t2.github.io/hookchaos/privacy" />
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
   <link rel="icon" href="./assets/icon-128.png" type="image/png" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Privacy Policy — HookChaos" />
-  <meta property="og:description" content="Zero telemetry and local-only loopback chaos execution." />
+  <meta property="og:description" content="Zero telemetry and 100% local loopback chaos execution." />
   <meta property="og:url" content="https://lhphong09t2.github.io/hookchaos/privacy" />
   <meta property="og:image" content="https://lhphong09t2.github.io/hookchaos/assets/icon-128.png" />
   <meta name="twitter:card" content="summary" />
@@ -44,13 +44,13 @@
     <p class="meta">Effective 2026-12-19 &middot; Publisher: FlowBench Lab &middot; Contact: <code>lhphong09t2@gmail.com</code></p>
 
     <div class="card">
-      <h2>1. Zero Telemetry &amp; Local Execution</h2>
-      <p>HookChaos executes strictly on your local workstation or CI runner. Webhook chaos payloads, local HTTP responses, JUnit XML, SARIF 2.1.0 outputs, and MCP server diagnostics are never sent to FlowBench Lab or any analytics endpoint.</p>
+      <h2>1. Zero Telemetry &amp; 100% Local Execution</h2>
+      <p>HookChaos runs exclusively on your local workstation or CI runner. Webhook chaos payloads, local HTTP responses, JUnit XML, SARIF 2.1.0 outputs, and MCP server diagnostics never leave your machine.</p>
     </div>
 
     <div class="card">
-      <h2>2. Optional Polar.sh License Validation</h2>
-      <p>MIT Free Core runs with zero outbound internet requests. When validating a Pro license key, HookChaos posts only <code>{ key, organization_id }</code> to Polar.sh (<code>https://api.polar.sh/v1/customer-portal/license-keys/validate</code>) and caches a SHA-256 hash of the key locally for 12-hour revalidation and 7-day offline CI grace.</p>
+      <h2>2. Zero External Network Calls</h2>
+      <p>Released under the MIT License (<code>$0</code>), HookChaos v1.0.1 makes zero outbound HTTP requests to external licensing servers, third-party APIs, or analytics endpoints.</p>
     </div>
 
     <div class="card">

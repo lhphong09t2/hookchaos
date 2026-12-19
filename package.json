@@ -1,11 +1,18 @@
 {
-  "name": "@flowbench-lab/hookchaos",
-  "version": "1.0.0",
-  "description": "Offline loopback webhook chaos harness for N-way concurrency bursts, out-of-order billing matrices, JUnit/SARIF CI gates, and stdio MCP agent repair loops.",
+  "name": "hookchaos",
+  "version": "1.0.1",
+  "description": "Offline MIT loopback webhook chaos harness for N-way concurrency bursts, out-of-order billing matrices, JUnit/SARIF CI gates, and stdio MCP agent repair loops.",
   "type": "module",
   "license": "MIT",
   "author": "FlowBench Lab <lhphong09t2@gmail.com>",
   "homepage": "https://lhphong09t2.github.io/hookchaos/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lhphong09t2/hookchaos.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lhphong09t2/hookchaos/issues"
+  },
   "bin": {
     "hookchaos": "./bin/hookchaos.mjs"
   },

@@ -1,5 +1,5 @@
 /**
- * @flowbench-lab/hookchaos public ESM entrypoint.
+ * hookchaos (MIT Open Source) public ESM entrypoint.
  */
 export * from './ssrf_guard.mjs';
 export * from './providers.mjs';
